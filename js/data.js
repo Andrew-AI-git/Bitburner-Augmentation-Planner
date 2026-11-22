@@ -342,13 +342,14 @@ const SPECIAL_RAW = [
 ];
 
 /**
- * Normalized faction list with mutable membership and reputation fields.
- * @type {Array<{name: string, cat: string, joined: boolean, rep: number}>}
+ * Normalized faction list with mutable membership, invitation, and reputation fields.
+ * @type {Array<{name: string, cat: string, joined: boolean, invited: boolean, rep: number}>}
  */
 const FACTIONS = F_RAW.map(([name, cat, joined]) => ({
   name,
   cat,
   joined: !!joined,
+  invited: false,
   rep: 0
 }));
 

@@ -3,23 +3,25 @@
 // ============================================================================
 
 /**
- * Evaluates faction availability and reputation readiness for an augmentation.
+ * Evaluates faction availability, pending invites, and reputation readiness for an augmentation.
  * @param {object} aug - Augmentation record from AUGS.
  * @param {number} [reqRepOverride] - Optional reputation override (used for NFG scaling).
  * @returns {{
  *   avail: boolean,
- *   best: {name: string, cat: string, joined: boolean, rep: number}|null,
+ *   hasInvite: boolean,
+ *   invitedProviders: Array<{name: string, cat: string, joined: boolean, invited: boolean, rep: number}>,
+ *   best: {name: string, cat: string, joined: boolean, invited: boolean, rep: number}|null,
  *   maxR: number,
  *   ready: boolean,
  *   short: number
- * }} Availability and reputation gap details.
+ * }} Availability, invite status, and reputation gap details.
  */
 function getInfo(aug, reqRepOverride) {
   const reqRep = reqRepOverride !== undefined ? reqRepOverride : getEffectiveRep(aug);
   const factionByName = Object.fromEntries(FACTIONS.map((f) => [f.name, f]));
-  const joinedProviders = aug.factions
-    .map((name) => factionByName[name])
-    .filter((f) => f && f.joined);
+  const providers = aug.factions.map((name) => factionByName[name]).filter(Boolean);
+  const joinedProviders = providers.filter((f) => f.joined);
+  const invitedProviders = providers.filter((f) => f.invited && !f.joined);
 
   let best = null;
   let maxR = -1;
@@ -32,6 +34,8 @@ function getInfo(aug, reqRepOverride) {
 
   return {
     avail: joinedProviders.length > 0,
+    hasInvite: invitedProviders.length > 0,
+    invitedProviders,
     best,
     maxR,
     ready: joinedProviders.length > 0 && maxR >= reqRep,

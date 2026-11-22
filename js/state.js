@@ -167,7 +167,7 @@ function saveState() {
         bnCostMult: getBnCostMult(),
         nfg: getNfgCnt(),
         nfgBase: getNfgBase(),
-        factions: FACTIONS.map((f) => [f.name, f.joined ? 1 : 0, f.rep]),
+        factions: FACTIONS.map((f) => [f.name, f.joined ? 1 : 0, f.rep, f.invited ? 1 : 0]),
         want: [...want],
         owned: [...owned],
         specialOwned: [...specialOwned]
@@ -203,6 +203,7 @@ function loadState() {
         if (entry) {
           faction.joined = !!entry[1];
           faction.rep = entry[2] || 0;
+          faction.invited = !!entry[3] && !faction.joined;
         }
       });
     }

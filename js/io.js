@@ -140,6 +140,7 @@ async function loadSave(ev) {
     document.getElementById('multIn').value = Number(augMult.toFixed(4));
 
     const joinedSet = new Set(player.factions || []);
+    const invitedSet = new Set(Array.isArray(player.factionInvitations) ? player.factionInvitations : []);
     const repMap = {};
 
     for (const [factionName, factionObj] of Object.entries(factionsSave)) {
@@ -157,8 +158,11 @@ async function loadSave(ev) {
       }
     }
 
+    let invitedCount = 0;
     FACTIONS.forEach((faction) => {
       faction.joined = joinedSet.has(faction.name);
+      faction.invited = !faction.joined && invitedSet.has(faction.name);
+      if (faction.invited) invitedCount++;
       faction.rep = repMap[faction.name] || 0;
     });
 
@@ -194,7 +198,7 @@ async function loadSave(ev) {
 
     const specialNote = specialOwned.size ? ` (+${specialOwned.size} special)` : '';
     showToast(
-      `Loaded BN${bitNodeN} save! Cash: ${fmtM(cash)} | Joined: ${joinedSet.size} | Owned Augs: ${owned.size}${specialNote} | NFG Lvl: ${nfgLvl}`,
+      `Loaded BN${bitNodeN} save! Cash: ${fmtM(cash)} | Joined: ${joinedSet.size} | Invited: ${invitedCount} | Owned Augs: ${owned.size}${specialNote} | NFG Lvl: ${nfgLvl}`,
       'success'
     );
   } catch (err) {

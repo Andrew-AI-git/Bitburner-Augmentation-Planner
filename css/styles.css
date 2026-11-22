@@ -306,6 +306,11 @@ h3 {
   border-color: rgba(63, 185, 80, 0.45);
 }
 
+.fac-item.invited {
+  border-color: rgba(88, 166, 255, 0.6);
+  background: rgba(88, 166, 255, 0.06);
+}
+
 .fac-left {
   display: flex;
   align-items: center;
@@ -316,6 +321,7 @@ h3 {
 
 .fac-meta {
   min-width: 0;
+  flex: 1;
 }
 
 .fac-name {
@@ -325,13 +331,72 @@ h3 {
   text-overflow: ellipsis;
 }
 
+.fac-subrow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
 .fac-cat {
   font-size: 10px;
   color: var(--muted);
 }
 
+.fac-excl-badge {
+  font-size: 10px;
+  font-weight: bold;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(63, 185, 80, 0.14);
+  border: 1px solid rgba(63, 185, 80, 0.35);
+  color: var(--accent);
+  cursor: help;
+  white-space: nowrap;
+}
+
+.fac-excl-badge.is-zero {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: default;
+}
+
+.fac-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.fac-inv-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fac-inv-btn:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.fac-inv-btn.active {
+  background: rgba(88, 166, 255, 0.18);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
 .rep-in {
-  width: 90px;
+  width: 82px;
   background: var(--panel);
   border: 1px solid var(--border);
   color: var(--text);
@@ -407,8 +472,18 @@ input[type="checkbox"].buy-chk-prereq {
   cursor: help;
 }
 
+input[type="checkbox"].buy-chk-unjoined {
+  accent-color: var(--danger);
+  cursor: help;
+}
+
 input[type="checkbox"].buy-chk-autoprereq {
   cursor: help;
+}
+
+.fac-tag-invited {
+  color: var(--blue);
+  font-weight: bold;
 }
 
 .nowrap {

@@ -52,13 +52,14 @@
       <div class="panel">
         <div class="fac-header">
           <div class="fac-header-group">
-            <h3>1. Factions &amp; Reputation (<span id="joinedFacCnt">0</span> Joined)</h3>
+            <h3>1. Factions &amp; Reputation (<span id="joinedFacCnt">0</span> Joined &bull; <span id="invitedFacCnt">0</span> Invited)</h3>
             <button type="button" class="btn" id="toggleFacBtn">&#9662; Hide Factions</button>
           </div>
           <div class="fac-actions-group">
             <input id="fSearch" type="text" class="fac-search-input" placeholder="Filter factions...">
             <button type="button" class="btn" id="joinAllBtn">Join All</button>
             <button type="button" class="btn" id="joinNoneBtn">None</button>
+            <button type="button" class="btn" id="clearInvitesBtn" title="Clear all pending faction invites">Clear Invites</button>
           </div>
         </div>
         <div class="fac-body-wrap" id="facBodyWrap">
@@ -87,6 +88,9 @@
             <select id="accF">
               <option value="avail">Joined Factions Only</option>
               <option value="ready">Joined + Enough Rep</option>
+              <option value="invited">Pending Invites Only</option>
+              <option value="avail_or_invited">Joined + Pending Invites</option>
+              <option value="ready_or_invited">Joined (Enough Rep) + Pending Invites</option>
               <option value="all">All 127 Augmentations</option>
             </select>
             <select id="tagF">

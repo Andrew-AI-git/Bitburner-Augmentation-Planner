@@ -87,14 +87,73 @@ function updateFacCollapseUI() {
 }
 
 /**
- * Marks all factions as joined or unjoined and refreshes the planner.
+ * Marks all factions as joined or unjoined (clearing pending invites when joining)
+ * and refreshes the planner.
  * @param {boolean} joined - Target joined state.
  */
 function setAllFac(joined) {
   FACTIONS.forEach((faction) => {
     faction.joined = joined;
+    if (joined) faction.invited = false;
   });
   saveAndRender();
+}
+
+/**
+ * Clears all pending faction invitations and refreshes the planner.
+ */
+function clearAllInvites() {
+  FACTIONS.forEach((faction) => {
+    faction.invited = false;
+  });
+  saveAndRender();
+}
+
+/**
+ * Computes unowned single-faction exclusive augmentation names keyed by faction name.
+ * @returns {Map<string, string[]>} Map of factionName -> sorted exclusive aug names.
+ */
+function getUnownedExclusivesByFaction() {
+  const exclMap = new Map();
+  for (const aug of AUGS) {
+    if (aug.factions.length !== 1 || owned.has(aug.name)) continue;
+    const facName = aug.factions[0];
+    if (!exclMap.has(facName)) exclMap.set(facName, []);
+    exclMap.get(facName).push(aug.name);
+  }
+  for (const list of exclMap.values()) {
+    list.sort((a, b) => a.localeCompare(b));
+  }
+  return exclMap;
+}
+
+/**
+ * Formats an array of faction names into plain text, annotating pending invites.
+ * @param {string[]} factionNames - Offering faction names.
+ * @returns {string} Comma-separated string with `[INVITED]` tags.
+ */
+function formatFactionsPlain(factionNames) {
+  const invitedSet = new Set(FACTIONS.filter((f) => f.invited && !f.joined).map((f) => f.name));
+  return factionNames
+    .map((name) => (invitedSet.has(name) ? `${name} [INVITED]` : name))
+    .join(', ');
+}
+
+/**
+ * Formats an array of faction names into safe HTML, highlighting pending invites.
+ * @param {string[]} factionNames - Offering faction names.
+ * @returns {string} Escaped HTML string with `.fac-tag-invited` spans.
+ */
+function formatFactionsHtml(factionNames) {
+  const invitedSet = new Set(FACTIONS.filter((f) => f.invited && !f.joined).map((f) => f.name));
+  return factionNames
+    .map((name) => {
+      const safe = escapeHtml(name);
+      return invitedSet.has(name)
+        ? `<span class="fac-tag-invited" title="Pending faction invite">${safe} [Invited]</span>`
+        : safe;
+    })
+    .join(', ');
 }
 
 /**
@@ -104,32 +163,50 @@ function renderFac() {
   const query = document.getElementById('fSearch').value.toLowerCase();
   const container = document.getElementById('fBody');
   container.innerHTML = '';
+  const exclByFac = getUnownedExclusivesByFaction();
   let joinedCount = 0;
+  let invitedCount = 0;
 
   FACTIONS.forEach((faction, index) => {
     if (faction.joined) joinedCount++;
+    else if (faction.invited) invitedCount++;
     if (query && !faction.name.toLowerCase().includes(query) && !faction.cat.toLowerCase().includes(query)) {
       return;
     }
 
     const safeName = escapeHtml(faction.name);
     const safeCat = escapeHtml(faction.cat);
+    const exclList = exclByFac.get(faction.name) || [];
+    const exclTitle = exclList.length
+      ? `Unowned exclusive augmentations (${exclList.length}): ${exclList.join(', ')}`
+      : 'No unowned faction-exclusive augmentations remaining';
+    const isInvited = !faction.joined && faction.invited;
     const item = document.createElement('div');
-    item.className = 'fac-item' + (faction.joined ? ' joined' : '');
+    item.className = 'fac-item' + (faction.joined ? ' joined' : isInvited ? ' invited' : '');
     item.innerHTML = `
       <div class="fac-left">
-        <input type="checkbox" data-role="joined" data-faction-index="${index}" ${faction.joined ? 'checked' : ''}>
+        <input type="checkbox" data-role="joined" data-faction-index="${index}" ${faction.joined ? 'checked' : ''} title="Joined faction">
         <div class="fac-meta">
-          <div class="fac-name" style="color:${faction.joined ? 'var(--text)' : 'var(--muted)'}" title="${safeName}">${safeName}</div>
-          <div class="fac-cat">${safeCat}</div>
+          <div class="fac-name" style="color:${faction.joined || isInvited ? 'var(--text)' : 'var(--muted)'}" title="${safeName}">${safeName}</div>
+          <div class="fac-subrow">
+            <span class="fac-cat">${safeCat}</span>
+            <span class="fac-excl-badge${exclList.length === 0 ? ' is-zero' : ''}" title="${escapeHtml(exclTitle)}">${exclList.length} excl</span>
+          </div>
         </div>
       </div>
-      <input class="rep-in" type="number" data-role="rep" data-faction-index="${index}" value="${faction.rep}" step="1000">
+      <div class="fac-right">
+        <button type="button" class="fac-inv-btn${isInvited ? ' active' : ''}" data-role="invite" data-faction-index="${index}" title="${isInvited ? 'Pending invite active (click to clear)' : 'Mark pending faction invite'}">${isInvited ? 'Invited' : 'Invite'}</button>
+        <input class="rep-in" type="number" data-role="rep" data-faction-index="${index}" value="${faction.rep}" step="1000">
+      </div>
     `;
     container.appendChild(item);
   });
 
   document.getElementById('joinedFacCnt').textContent = joinedCount;
+  const invitedCntEl = document.getElementById('invitedFacCnt');
+  if (invitedCntEl) invitedCntEl.textContent = invitedCount;
+  const clearInvBtn = document.getElementById('clearInvitesBtn');
+  if (clearInvBtn) clearInvBtn.disabled = invitedCount === 0;
 }
 
 /**
@@ -180,11 +257,27 @@ function addAugWithPrereqs(augName) {
  */
 function bulkSelectFiltered(state) {
   if (state) {
+    const newlyAdded = [];
     lastFiltered.forEach((aug) => {
       if (aug.name === 'NeuroFlux Governor' || aug.own) return;
-      addAugWithPrereqs(aug.name);
+      const wasSelected = want.has(aug.name);
+      const addedPrereqs = addAugWithPrereqs(aug.name);
+      if (!wasSelected && want.has(aug.name)) newlyAdded.push(aug.name);
+      for (const p of addedPrereqs) newlyAdded.push(p);
     });
     saveAndRender();
+
+    const unjoinedAdded = [...new Set(newlyAdded)].filter((name) => {
+      const aug = augMap[name];
+      return aug && !getInfo(aug).avail;
+    });
+    if (unjoinedAdded.length) {
+      const neededFactions = [...new Set(unjoinedAdded.flatMap((name) => augMap[name].factions))];
+      showToast(
+        `${unjoinedAdded.length} selected augmentation(s) have no joined faction (marked red). Available via: ${formatFactionsPlain(neededFactions)}.`,
+        'warn'
+      );
+    }
     return;
   }
 
@@ -267,6 +360,9 @@ function renderAug() {
     if (hideOwned && aug.own) return false;
     if (accessFilter === 'avail' && !aug.inf.avail) return false;
     if (accessFilter === 'ready' && !aug.inf.ready) return false;
+    if (accessFilter === 'invited' && !aug.inf.hasInvite) return false;
+    if (accessFilter === 'avail_or_invited' && !aug.inf.avail && !aug.inf.hasInvite) return false;
+    if (accessFilter === 'ready_or_invited' && !aug.inf.ready && !aug.inf.hasInvite) return false;
     if (tagFilter === 'FACTION_EXCLUSIVE') {
       if (aug.factions.length !== 1) return false;
     } else if (tagFilter !== 'ALL' && aug.tag !== tagFilter) {
@@ -301,20 +397,37 @@ function renderAug() {
     const dependents = !isNFG && !aug.own ? prereqDeps.get(aug.name) : null;
     const isSelectedPrereq = !!(aug.w && dependents && dependents.length);
     const isAutoPrereq = !!(!aug.w && dependents && dependents.length);
-    const buyChkClass = isSelectedPrereq
-      ? ' class="buy-chk-prereq"'
-      : isAutoPrereq
-        ? ' class="buy-chk-autoprereq"'
-        : '';
-    const buyChkTitle = dependents && dependents.length
-      ? (aug.w
-          ? ` title="${escapeHtml(`Prerequisite for selected: ${dependents.join(', ')}`)}"`
-          : ` title="${escapeHtml(`Auto-included in Buy Order as prerequisite for: ${dependents.join(', ')}`)}"`)
-      : '';
+    const isSelectedUnjoined = !isNFG && !aug.own && aug.w && !aug.inf.avail;
+
+    const buyChkClass = isSelectedUnjoined
+      ? ' class="buy-chk-unjoined"'
+      : isSelectedPrereq
+        ? ' class="buy-chk-prereq"'
+        : isAutoPrereq
+          ? ' class="buy-chk-autoprereq"'
+          : '';
+
+    const titleParts = [];
+    if (isSelectedUnjoined) {
+      titleParts.push(
+        `Not available through any currently joined faction. Available via: ${formatFactionsPlain(aug.factions)}`
+      );
+    }
+    if (dependents && dependents.length) {
+      titleParts.push(
+        aug.w
+          ? `Prerequisite for selected: ${dependents.join(', ')}`
+          : `Auto-included in Buy Order as prerequisite for: ${dependents.join(', ')}`
+      );
+    }
+    const buyChkTitle = titleParts.length ? ` title="${escapeHtml(titleParts.join(' | '))}"` : '';
+
     const statusBadge = aug.own
       ? '<span class="badge b-info">Owned</span>'
       : !aug.inf.avail
-        ? '<span class="badge b-bad">Not Joined</span>'
+        ? aug.inf.hasInvite
+          ? '<span class="badge b-bad">Not Joined</span> <span class="badge b-info">Invited</span>'
+          : '<span class="badge b-bad">Not Joined</span>'
         : aug.inf.ready
           ? `<span class="badge b-ok">Ready (${escapeHtml(aug.inf.best.name)})</span>`
           : `<span class="badge b-warn">Need ${fmtN(aug.inf.short)}</span>`;
@@ -332,14 +445,14 @@ function renderAug() {
           : `<input type="checkbox" data-role="own" data-aug-name="${safeName}" ${aug.own ? 'checked' : ''}>`
       }</td>
       <td class="card-title">
-        <div style="font-weight:bold;color:${aug.w ? 'var(--accent)' : 'var(--text)'}">${safeName}</div>
+        <div style="font-weight:bold;color:${aug.w ? (isSelectedUnjoined ? 'var(--danger)' : 'var(--accent)') : 'var(--text)'}">${safeName}</div>
         <span class="badge b-info" style="font-size:10px">${escapeHtml(aug.tag)}</span>
       </td>
       <td data-label="Base Price" class="nowrap">${fmtM(aug.effPrice)}</td>
       <td data-label="Rep Req" class="nowrap">${fmtN(aug.effRep)}</td>
       <td data-label="Status">${statusBadge}</td>
       <td data-label="Prereq" class="text-muted-sm">${aug.prereq ? escapeHtml(aug.prereq) : '—'}</td>
-      <td data-label="Factions" class="col-factions">${escapeHtml(aug.factions.join(', '))}</td>
+      <td data-label="Factions" class="col-factions">${formatFactionsHtml(aug.factions)}</td>
       <td data-label="Effects" class="col-effects${aug.lore ? ' has-lore' : ''}"${aug.lore ? ` title="${escapeHtml(aug.lore)}"` : ''}>${escapeHtml(aug.desc)}</td>
     `;
     tbody.appendChild(tr);
@@ -359,14 +472,16 @@ function renderOrd() {
     runningTotal = step.runningTotal;
     const inf = getInfo(step.aug, step.reqRep);
     const repBadge = !inf.avail
-      ? '<span class="badge b-bad">Join Faction</span>'
+      ? inf.hasInvite
+        ? '<span class="badge b-bad">Join Faction</span> <span class="badge b-info">Invited</span>'
+        : '<span class="badge b-bad">Join Faction</span>'
       : inf.ready
         ? '<span class="badge b-ok">Ready</span>'
         : `<span class="badge b-warn">Need ${fmtN(inf.short)}</span>`;
 
     const bestFactionText = inf.best
       ? `${escapeHtml(inf.best.name)} (${fmtN(inf.maxR)} rep)`
-      : escapeHtml(step.aug.factions.slice(0, 3).join(', '));
+      : formatFactionsHtml(step.aug.factions.slice(0, 3));
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
@@ -524,6 +639,17 @@ function bindEvents() {
   document.getElementById('fSearch').addEventListener('input', renderFac);
   document.getElementById('joinAllBtn').addEventListener('click', () => setAllFac(true));
   document.getElementById('joinNoneBtn').addEventListener('click', () => setAllFac(false));
+  document.getElementById('clearInvitesBtn').addEventListener('click', clearAllInvites);
+
+  document.getElementById('fBody').addEventListener('click', (ev) => {
+    const invBtn = ev.target.closest('button[data-role="invite"]');
+    if (!invBtn) return;
+    const idx = parseInt(invBtn.dataset.factionIndex, 10);
+    if (Number.isNaN(idx) || !FACTIONS[idx]) return;
+    FACTIONS[idx].invited = !FACTIONS[idx].invited;
+    if (FACTIONS[idx].invited) FACTIONS[idx].joined = false;
+    saveAndRender();
+  });
 
   document.getElementById('fBody').addEventListener('change', (ev) => {
     const target = ev.target;
@@ -533,6 +659,7 @@ function bindEvents() {
 
     if (target.dataset.role === 'joined') {
       FACTIONS[idx].joined = target.checked;
+      if (target.checked) FACTIONS[idx].invited = false;
       saveAndRender();
     } else if (target.dataset.role === 'rep') {
       FACTIONS[idx].rep = parseFloat(target.value) || 0;
@@ -574,19 +701,39 @@ function bindEvents() {
 
     if (target.dataset.role === 'want') {
       if (target.checked) {
-        addAugWithPrereqs(augName);
-      } else {
-        const blockingDeps = getSelectedPrereqDependents().get(augName);
-        if (blockingDeps && blockingDeps.length) {
-          target.checked = true;
+        const addedPrereqs = addAugWithPrereqs(augName);
+        saveAndRender();
+
+        const unjoinedItems = [augName, ...addedPrereqs].filter((name) => {
+          const aug = augMap[name];
+          return aug && !getInfo(aug).avail;
+        });
+        if (unjoinedItems.length === 1) {
+          const itemAug = augMap[unjoinedItems[0]];
           showToast(
-            `Cannot uncheck "${augName}" while required by selected: ${blockingDeps.join(', ')}. Deselect dependent(s) first.`,
+            `"${itemAug.name}" cannot be purchased from any currently joined faction. Available via: ${formatFactionsPlain(itemAug.factions)}.`,
             'warn'
           );
-          return;
+        } else if (unjoinedItems.length > 1) {
+          const neededFactions = [...new Set(unjoinedItems.flatMap((name) => augMap[name].factions))];
+          showToast(
+            `"${augName}" and ${unjoinedItems.length - 1} prerequisite(s) cannot be purchased from any joined faction. Available via: ${formatFactionsPlain(neededFactions)}.`,
+            'warn'
+          );
         }
-        want.delete(augName);
+        return;
       }
+
+      const blockingDeps = getSelectedPrereqDependents().get(augName);
+      if (blockingDeps && blockingDeps.length) {
+        target.checked = true;
+        showToast(
+          `Cannot uncheck "${augName}" while required by selected: ${blockingDeps.join(', ')}. Deselect dependent(s) first.`,
+          'warn'
+        );
+        return;
+      }
+      want.delete(augName);
       saveAndRender();
     } else if (target.dataset.role === 'own') {
       if (target.checked) {
