@@ -463,8 +463,69 @@ td.col-effects {
   color: var(--muted);
 }
 
-td.col-effects.has-lore {
+td.col-effects.has-lore,
+.circadian-summary.has-lore {
   cursor: help;
+}
+
+.circadian-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.circadian-short {
+  color: var(--text);
+  font-weight: bold;
+}
+
+.circadian-exact {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  border-left: 2px solid rgba(88, 166, 255, 0.45);
+  padding-left: 6px;
+}
+
+.circadian-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.circadian-select,
+.circadian-dt {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 2px 5px;
+  font-family: inherit;
+  font-size: 10.5px;
+  max-width: 100%;
+}
+
+.circadian-select:hover,
+.circadian-dt:hover {
+  border-color: var(--blue);
+}
+
+.card-mode .circadian-effects {
+  align-items: flex-end;
+}
+
+.card-mode .circadian-exact {
+  border-left: none;
+  padding-left: 0;
+  border-right: 2px solid rgba(88, 166, 255, 0.45);
+  padding-right: 6px;
+}
+
+.card-mode .circadian-controls {
+  justify-content: flex-end;
 }
 
 input[type="checkbox"].buy-chk-prereq {

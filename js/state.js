@@ -27,6 +27,62 @@ let sAsc = true;
 let lastFiltered = [];
 
 /**
+ * Timestamp source configuration for Unstable Circadian Modulator evaluation.
+ * @type {{
+ *   mode: 'now'|'lastAugReset'|'lastSave'|'custom',
+ *   lastAugReset: number|null,
+ *   lastSave: number|null,
+ *   customMs: number|null
+ * }}
+ */
+let circadianState = {
+  mode: 'now',
+  lastAugReset: null,
+  lastSave: null,
+  customMs: null
+};
+
+/**
+ * Resolves the active reference epoch timestamp (ms) for Unstable Circadian Modulator.
+ * Falls back to `Date.now()` when a save or custom timestamp is unavailable.
+ * @returns {number} Epoch timestamp in milliseconds.
+ */
+function getCircadianEvalTimestamp() {
+  if (circadianState.mode === 'lastAugReset' && Number.isFinite(circadianState.lastAugReset) && circadianState.lastAugReset > 0) {
+    return circadianState.lastAugReset;
+  }
+  if (circadianState.mode === 'lastSave' && Number.isFinite(circadianState.lastSave) && circadianState.lastSave > 0) {
+    return circadianState.lastSave;
+  }
+  if (circadianState.mode === 'custom' && Number.isFinite(circadianState.customMs) && circadianState.customMs > 0) {
+    return circadianState.customMs;
+  }
+  return Date.now();
+}
+
+/**
+ * Formats an epoch timestamp for a native `<input type="datetime-local">` control (`YYYY-MM-DDTHH:mm`).
+ * @param {number} ms - Epoch timestamp in milliseconds.
+ * @returns {string} Local datetime input string.
+ */
+function formatLocalDatetimeInput(ms) {
+  const d = new Date(Number.isFinite(ms) ? ms : Date.now());
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * Formats an epoch timestamp into a compact local `MM/DD HH:MM` label for inline selectors.
+ * @param {number} ms - Epoch timestamp in milliseconds.
+ * @returns {string} Short local date/time label.
+ */
+function formatShortLocalDateTime(ms) {
+  const d = new Date(Number.isFinite(ms) ? ms : Date.now());
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
  * Formats a dollar amount using Bitburner shorthand suffixes (k, m, b, t, q).
  * @param {number} n - Numeric dollar value.
  * @returns {string} Formatted currency string (e.g. "$1.250b").
@@ -170,7 +226,8 @@ function saveState() {
         factions: FACTIONS.map((f) => [f.name, f.joined ? 1 : 0, f.rep, f.invited ? 1 : 0]),
         want: [...want],
         owned: [...owned],
-        specialOwned: [...specialOwned]
+        specialOwned: [...specialOwned],
+        circadian: circadianState
       })
     );
   } catch (err) {
@@ -243,11 +300,27 @@ function loadState() {
     if (Array.isArray(saved.specialOwned)) {
       for (const rawName of saved.specialOwned) {
         const canon = resolveAugName(rawName);
-        if (canon && specialAugMap[canon]) {
+        if (canon && augMap[canon]) {
+          owned.add(canon);
+          want.delete(canon);
+          migrated = true;
+        } else if (canon && specialAugMap[canon]) {
           specialOwned.add(canon);
           if (canon !== rawName) migrated = true;
+        } else if (rawName) {
+          migrated = true;
         }
       }
+    }
+
+    if (saved.circadian && typeof saved.circadian === 'object') {
+      const validModes = ['now', 'lastAugReset', 'lastSave', 'custom'];
+      circadianState = {
+        mode: validModes.includes(saved.circadian.mode) ? saved.circadian.mode : 'now',
+        lastAugReset: Number.isFinite(saved.circadian.lastAugReset) && saved.circadian.lastAugReset > 0 ? saved.circadian.lastAugReset : null,
+        lastSave: Number.isFinite(saved.circadian.lastSave) && saved.circadian.lastSave > 0 ? saved.circadian.lastSave : null,
+        customMs: Number.isFinite(saved.circadian.customMs) && saved.circadian.customMs > 0 ? saved.circadian.customMs : null
+      };
     }
 
     if (migrated) {

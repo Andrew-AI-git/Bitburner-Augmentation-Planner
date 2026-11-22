@@ -193,6 +193,11 @@ async function loadSave(ev) {
       }
     }
 
+    const augResetTs = Number(player.lastAugReset);
+    const saveTs = Number(player.lastSave) || Number(player.lastUpdate);
+    circadianState.lastAugReset = Number.isFinite(augResetTs) && augResetTs > 0 ? augResetTs : null;
+    circadianState.lastSave = Number.isFinite(saveTs) && saveTs > 0 ? saveTs : null;
+
     document.getElementById('nfgBaseIn').value = nfgLvl;
     saveAndRender();
 

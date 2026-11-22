@@ -368,7 +368,7 @@ function renderAug() {
     } else if (tagFilter !== 'ALL' && aug.tag !== tagFilter) {
       return false;
     }
-    if (query && !(aug.name + ' ' + aug.desc + ' ' + aug.factions.join(' ')).toLowerCase().includes(query)) {
+    if (query && !(aug.name + ' ' + getAugEffectsSearchText(aug) + ' ' + aug.factions.join(' ')).toLowerCase().includes(query)) {
       return false;
     }
     return true;
@@ -432,6 +432,44 @@ function renderAug() {
           ? `<span class="badge b-ok">Ready (${escapeHtml(aug.inf.best.name)})</span>`
           : `<span class="badge b-warn">Need ${fmtN(aug.inf.short)}</span>`;
 
+    const isCircadian = aug.name === 'Unstable Circadian Modulator';
+    const evalTs = isCircadian ? getCircadianEvalTimestamp() : Date.now();
+    const circInfo = isCircadian ? getCircadianBonusInfo(evalTs) : null;
+    const effectsText = getAugEffectsText(aug, evalTs);
+    const effectsTooltip = getAugEffectsTooltip(aug, evalTs);
+
+    let effectsCellHtml;
+    if (isCircadian && circInfo) {
+      const hasAugReset = Number.isFinite(circadianState.lastAugReset) && circadianState.lastAugReset > 0;
+      const hasLastSave = Number.isFinite(circadianState.lastSave) && circadianState.lastSave > 0;
+      const customVal = formatLocalDatetimeInput(circadianState.customMs || Date.now());
+      const customInputHtml =
+        circadianState.mode === 'custom'
+          ? `<input type="datetime-local" class="circadian-dt" data-role="circadian-custom" value="${escapeHtml(customVal)}" title="Local date &amp; hour when Bitburner launched">`
+          : '';
+      effectsCellHtml = `
+        <td data-label="Effects" class="col-effects">
+          <div class="circadian-effects">
+            <div class="circadian-summary has-lore" title="${escapeHtml(effectsTooltip)}">
+              <div class="circadian-short">${escapeHtml(effectsText)}</div>
+              <div class="circadian-exact">${escapeHtml(circInfo.exact).replace(/\n/g, '<br>')}</div>
+            </div>
+            <div class="circadian-controls">
+              <select class="circadian-select" data-role="circadian-mode" title="Bitburner locks this bonus at game launch or prestige (lastAugReset)">
+                <option value="now"${circadianState.mode === 'now' ? ' selected' : ''}>Local Clock (${escapeHtml(formatShortLocalDateTime(Date.now()))})</option>
+                <option value="lastAugReset"${circadianState.mode === 'lastAugReset' ? ' selected' : ''}${hasAugReset ? '' : ' disabled'}>Save Aug Reset (${hasAugReset ? escapeHtml(formatShortLocalDateTime(circadianState.lastAugReset)) : 'No save'})</option>
+                <option value="lastSave"${circadianState.mode === 'lastSave' ? ' selected' : ''}${hasLastSave ? '' : ' disabled'}>Save Last Update (${hasLastSave ? escapeHtml(formatShortLocalDateTime(circadianState.lastSave)) : 'No save'})</option>
+                <option value="custom"${circadianState.mode === 'custom' ? ' selected' : ''}>Custom Launch Time</option>
+              </select>
+              ${customInputHtml}
+            </div>
+          </div>
+        </td>
+      `;
+    } else {
+      effectsCellHtml = `<td data-label="Effects" class="col-effects${effectsTooltip ? ' has-lore' : ''}"${effectsTooltip ? ` title="${escapeHtml(effectsTooltip)}"` : ''}>${escapeHtml(effectsText)}</td>`;
+    }
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td data-label="Add to Cart">${
@@ -453,7 +491,7 @@ function renderAug() {
       <td data-label="Status">${statusBadge}</td>
       <td data-label="Prereq" class="text-muted-sm">${aug.prereq ? escapeHtml(aug.prereq) : '—'}</td>
       <td data-label="Factions" class="col-factions">${formatFactionsHtml(aug.factions)}</td>
-      <td data-label="Effects" class="col-effects${aug.lore ? ' has-lore' : ''}"${aug.lore ? ` title="${escapeHtml(aug.lore)}"` : ''}>${escapeHtml(aug.desc)}</td>
+      ${effectsCellHtml}
     `;
     tbody.appendChild(tr);
   }
@@ -692,9 +730,28 @@ function bindEvents() {
     if (th) sortBy(th.dataset.sort);
   });
 
-  // Delegated Buy / Own checkboxes in Augmentation Browser
+  // Delegated Buy / Own checkboxes & Circadian timestamp controls in Augmentation Browser
   document.getElementById('aBody').addEventListener('change', (ev) => {
     const target = ev.target;
+    if (target && target.dataset && target.dataset.role === 'circadian-mode') {
+      circadianState.mode = target.value || 'now';
+      if (circadianState.mode === 'custom' && !circadianState.customMs) {
+        circadianState.customMs = Date.now();
+      }
+      saveState();
+      renderAug();
+      return;
+    }
+    if (target && target.dataset && target.dataset.role === 'circadian-custom') {
+      const parsedMs = new Date(target.value).getTime();
+      if (Number.isFinite(parsedMs) && parsedMs > 0) {
+        circadianState.customMs = parsedMs;
+        saveState();
+        renderAug();
+      }
+      return;
+    }
+
     if (!(target instanceof HTMLInputElement)) return;
     const augName = target.dataset.augName;
     if (!augName) return;
@@ -749,10 +806,29 @@ function bindEvents() {
   window.addEventListener('resize', applyResponsiveLayout);
 }
 
+/** @type {number|null} Active timeout handle for hourly circadian bonus rollover */
+let circadianTimerId = null;
+
+/**
+ * Schedules a Browser table refresh right after the next UTC hour boundary so
+ * Unstable Circadian Modulator stays synchronized with Bitburner's active bonus.
+ */
+function scheduleCircadianRefresh() {
+  if (circadianTimerId !== null) clearTimeout(circadianTimerId);
+  const { nextChangeMs } = getCircadianBonusInfo();
+  const delayMs = Math.min(3600050, Math.max(1000, nextChangeMs - Date.now() + 50));
+  circadianTimerId = setTimeout(() => {
+    renderAug();
+    scheduleCircadianRefresh();
+  }, delayMs);
+}
+
 /**
  * Bootstraps saved state, layout preferences, event delegation, and initial render.
  */
 function initApp() {
+  const allOpt = document.querySelector('#accF option[value="all"]');
+  if (allOpt) allOpt.textContent = `All ${AUGS.length} Augmentations`;
   loadState();
   updateFacCollapseUI();
   applyResponsiveLayout();
@@ -760,6 +836,7 @@ function initApp() {
   renderFac();
   renderAug();
   renderOrd();
+  scheduleCircadianRefresh();
 }
 
 document.addEventListener('DOMContentLoaded', initApp);

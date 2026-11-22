@@ -318,7 +318,8 @@ const A_RAW = [
   ["SoA - Wisdom of Athena","",1000000,10000,[33],7,"Easier Bracket minigame","A connective brain implant to SASHA that focuses on pattern recognition and predictive templating. (This augmentation makes the Bracket minigame easier by removing all '[' ']'.)",["WisdomOfAthena","Wisdom of Athena"]],
   ["Neural Wit Amplifier","",10000000,5000,[12,4],2,"+3% cha; +5% cha exp; +5% company rep","A connective brain implant that greatly increases the user's speech reaction time. This allows the user to think faster and respond quicker in negotiations, and always have the last word.",["Wit"]],
   ["Xanipher","",4250000000,875000,[22],6,"+20% all skills; +15% all exp","A concoction of advanced nanobots that is orally ingested into the body. These nanobots induce physiological changes and significantly improve the body's functioning in all aspects.",[]],
-  ["Blade's Runners","",8250000000,20000,[31],4,"+5% agi; +5% BB max stam; +5% BB stam gain","A cybernetic foot augmentation that was specifically created for Bladeburners during the Synthoid Uprising. The organic musculature of the human foot is enhanced with flexible carbon nanotube matrices that are controlled by intelligent servomotors.",["BladeRunner"]]
+  ["Blade's Runners","",8250000000,20000,[31],4,"+5% agi; +5% BB max stam; +5% BB stam gain","A cybernetic foot augmentation that was specifically created for Bladeburners during the Synthoid Uprising. The organic musculature of the human foot is enhanced with flexible carbon nanotube matrices that are controlled by intelligent servomotors.",["BladeRunner"]],
+  ["Unstable Circadian Modulator","",5000000000,362500,[15],8,"Rotates hourly among 7 stat multiplier sets","An experimental nanobot injection. Its unstable nature leads to unpredictable results based on your circadian rhythm.",["UnstableCircadianModulator"]]
 ];
 
 /**
@@ -328,7 +329,6 @@ const A_RAW = [
  * @type {Array<[string, string[]]>}
  */
 const SPECIAL_RAW = [
-  ["Unstable Circadian Modulator",["UnstableCircadianModulator"]],
   ["violet Congruity Implant",["CongruityImplant"]],
   ["BigD's Big ... Brain",["BigDsBigBrain"]],
   ["Z.O.Ë.",["ZOE"]],
@@ -354,7 +354,7 @@ const FACTIONS = F_RAW.map(([name, cat, joined]) => ({
 }));
 
 /**
- * Normalized augmentation catalog (127 faction-purchasable augmentations).
+ * Normalized augmentation catalog (128 faction-purchasable augmentations).
  * @type {Array<{
  *   name: string,
  *   prereq: string,
@@ -476,5 +476,163 @@ function getBitNodeAugMults(bitNodeN, sf12Level = 0) {
     return { rep: inc, money: inc };
   }
   return BITNODE_AUG_MULTIPLIERS[bitNodeN] || { rep: 1, money: 1 };
+}
+
+/**
+ * Ordered list of the 7 hourly rotating bonus sets for Unstable Circadian Modulator,
+ * matching official Bitburner `src/Augmentation/CircadianModulator.ts` and
+ * `generateStatsDescription` in `src/Augmentation/Augmentation.ts`.
+ * @type {Array<{short: string, exact: string}>}
+ */
+const CIRCADIAN_BONUSES = [
+  {
+    short: '+25% hack() chance; +10% hack/grow/weaken speed; +25% hack() money; +10% grow() power',
+    exact:
+      '+10.0% faster hack(), grow(), and weaken()\n' +
+      '+25.0% hack() success chance\n' +
+      '+25.0% hack() power\n' +
+      '+10.0% grow() power'
+  },
+  {
+    short: '+15% hack; +100% hack exp',
+    exact: '+15.0% hacking skill\n+100.0% hacking exp'
+  },
+  {
+    short: '+25% combat; +100% combat exp',
+    exact: '+25.0% combat skills\n+100.0% combat exp'
+  },
+  {
+    short: '+50% cha; +100% cha exp',
+    exact: '+50.0% charisma skill\n+100.0% charisma exp'
+  },
+  {
+    short: '+20% hacknet prod; -15% hacknet costs',
+    exact:
+      '+20.0% hacknet production\n' +
+      '-15.00% hacknet purchase cost\n' +
+      '-15.00% hacknet level upgrade cost\n' +
+      '-15.00% hacknet RAM upgrade cost\n' +
+      '-15.00% hacknet core upgrade cost'
+  },
+  {
+    short: '+70% work money; +25% company rep; +15% faction rep',
+    exact:
+      '+15.0% reputation from factions\n' +
+      '+25.0% reputation from companies\n' +
+      '+70.0% work money'
+  },
+  {
+    short: '+100% crime success; +100% crime money',
+    exact: '+100.0% crime money\n+100.0% crime success rate'
+  }
+];
+
+/**
+ * Evaluates the active Unstable Circadian Modulator bonus using Bitburner's exact
+ * Wichmann-Hill PRNG (`WHRNG(Math.floor(ts / 3600000))` + 5 warmup steps).
+ * @param {number} [nowMs=Date.now()] - Epoch timestamp in milliseconds.
+ * @returns {{
+ *   index: number,
+ *   active: string,
+ *   exact: string,
+ *   timestampMs: number,
+ *   hourIndex: number,
+ *   hourStartMs: number,
+ *   nextChangeMs: number,
+ *   allBonuses: Array<{short: string, exact: string}>
+ * }} Active bonus index, shorthand & exact text, hour bounds, and full bonus pool.
+ */
+function getCircadianBonusInfo(nowMs = Date.now()) {
+  const timestampMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const hourIndex = Math.floor(timestampMs / 3600000);
+  const v = (hourIndex / 1000) % 30000;
+  let s1 = v;
+  let s2 = v;
+  let s3 = v;
+  const step = () => {
+    s1 = (171 * s1) % 30269;
+    s2 = (172 * s2) % 30307;
+    s3 = (170 * s3) % 30323;
+  };
+  for (let i = 0; i < 5; i++) step();
+  step();
+  const rand = (s1 / 30269.0 + s2 / 30307.0 + s3 / 30323.0) % 1.0;
+  const index = Math.floor(CIRCADIAN_BONUSES.length * rand);
+  const entry = CIRCADIAN_BONUSES[index];
+
+  return {
+    index,
+    active: entry.short,
+    exact: entry.exact,
+    timestampMs,
+    hourIndex,
+    hourStartMs: hourIndex * 3600000,
+    nextChangeMs: (hourIndex + 1) * 3600000,
+    allBonuses: CIRCADIAN_BONUSES
+  };
+}
+
+/**
+ * Returns the short Effects display text for an augmentation (active hourly shorthand
+ * for Unstable Circadian Modulator, static `aug.desc` for all others).
+ * @param {object} aug - Augmentation record from `AUGS`.
+ * @param {number} [nowMs=Date.now()] - Optional timestamp override for hourly evaluation.
+ * @returns {string} Short effects text to display.
+ */
+function getAugEffectsText(aug, nowMs = Date.now()) {
+  if (aug && aug.name === 'Unstable Circadian Modulator') {
+    const info = getCircadianBonusInfo(nowMs);
+    return `[Hourly #${info.index + 1}/7] ${info.active}`;
+  }
+  return aug ? aug.desc : '';
+}
+
+/**
+ * Returns searchable effects text for an augmentation, including both shorthand and
+ * exact in-game wording across all 7 rotating circadian bonus sets.
+ * @param {object} aug - Augmentation record from `AUGS`.
+ * @param {number} [nowMs=Date.now()] - Optional timestamp override.
+ * @returns {string} Searchable effects text.
+ */
+function getAugEffectsSearchText(aug, nowMs = Date.now()) {
+  if (aug && aug.name === 'Unstable Circadian Modulator') {
+    const allText = CIRCADIAN_BONUSES.map((b) => `${b.short} ${b.exact}`).join(' ');
+    return `${getAugEffectsText(aug, nowMs)} ${allText}`;
+  }
+  return aug ? aug.desc : '';
+}
+
+/**
+ * Returns the Effects hover tooltip for an augmentation (lore + evaluated hour window +
+ * exact in-game stats + all 7 rotating bonus sets for Unstable Circadian Modulator; `aug.lore` otherwise).
+ * @param {object} aug - Augmentation record from `AUGS`.
+ * @param {number} [nowMs=Date.now()] - Optional timestamp override.
+ * @returns {string} Plain-text tooltip string.
+ */
+function getAugEffectsTooltip(aug, nowMs = Date.now()) {
+  if (!aug) return '';
+  if (aug.name !== 'Unstable Circadian Modulator') return aug.lore || '';
+
+  const info = getCircadianBonusInfo(nowMs);
+  const fmtHm = (ms) => {
+    const d = new Date(ms);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  const evalDate = new Date(info.timestampMs).toLocaleString();
+  const lines = [
+    aug.lore,
+    '',
+    `Bitburner evaluates this at game launch or prestige (lastAugReset), using floor(ts / 3600000).`,
+    `Evaluated: ${evalDate} (Hour window ${fmtHm(info.hourStartMs)}-${fmtHm(info.nextChangeMs)} local, seed ${info.hourIndex})`,
+    '',
+    'In-Game Effects:',
+    info.exact,
+    '',
+    'All 7 Rotating Bonuses:',
+    ...info.allBonuses.map((bonus, idx) =>
+      `${idx + 1}. ${bonus.short}${idx === info.index ? ' [ACTIVE]' : ''}`
+    )
+  ];
+  return lines.join('\n');
 }
 
