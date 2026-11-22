@@ -134,7 +134,7 @@ function renderFac() {
 
 /**
  * Updates active Browser table sort column or flips direction, then re-renders.
- * @param {string} col - Sort key ('want'|'own'|'name'|'price'|'rep'|'stat').
+ * @param {string} col - Sort key ('want'|'own'|'name'|'price'|'rep'|'stat'|'factions').
  */
 function sortBy(col) {
   if (sCol === col) sAsc = !sAsc;
@@ -201,6 +201,7 @@ function renderAug() {
     else if (sCol === 'price') cmp = a.effPrice - b.effPrice;
     else if (sCol === 'rep') cmp = a.effRep - b.effRep;
     else if (sCol === 'stat') cmp = a.inf.short - b.inf.short;
+    else if (sCol === 'factions') cmp = a.factions.join(', ').localeCompare(b.factions.join(', ')) || a.name.localeCompare(b.name);
     return sAsc ? cmp : -cmp;
   });
   lastFiltered = filtered;
