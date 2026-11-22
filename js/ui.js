@@ -182,7 +182,11 @@ function renderAug() {
     if (hideOwned && aug.own) return false;
     if (accessFilter === 'avail' && !aug.inf.avail) return false;
     if (accessFilter === 'ready' && !aug.inf.ready) return false;
-    if (tagFilter !== 'ALL' && aug.tag !== tagFilter) return false;
+    if (tagFilter === 'FACTION_EXCLUSIVE') {
+      if (aug.factions.length !== 1) return false;
+    } else if (tagFilter !== 'ALL' && aug.tag !== tagFilter) {
+      return false;
+    }
     if (query && !(aug.name + ' ' + aug.desc + ' ' + aug.factions.join(' ')).toLowerCase().includes(query)) {
       return false;
     }
