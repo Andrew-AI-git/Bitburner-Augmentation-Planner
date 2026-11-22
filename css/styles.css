@@ -402,6 +402,15 @@ td.col-effects.has-lore {
   cursor: help;
 }
 
+input[type="checkbox"].buy-chk-prereq {
+  accent-color: var(--warn);
+  cursor: help;
+}
+
+input[type="checkbox"].buy-chk-autoprereq {
+  cursor: help;
+}
+
 .nowrap {
   white-space: nowrap;
 }

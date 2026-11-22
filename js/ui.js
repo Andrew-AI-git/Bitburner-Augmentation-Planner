@@ -146,16 +146,101 @@ function sortBy(col) {
 }
 
 /**
+ * Adds an unowned augmentation and all of its unowned transitive prerequisites
+ * to `want`, returning any prerequisite names that were newly auto-checked.
+ * @param {string} augName - Canonical augmentation name.
+ * @returns {string[]} Newly auto-added prerequisite names.
+ */
+function addAugWithPrereqs(augName) {
+  if (!augMap[augName] || augName === 'NeuroFlux Governor' || owned.has(augName)) {
+    return [];
+  }
+  want.add(augName);
+  const addedPrereqs = [];
+  let cur = augMap[augName];
+  const visited = new Set([augName]);
+  while (cur && cur.prereq) {
+    const prereqName = cur.prereq;
+    if (visited.has(prereqName) || owned.has(prereqName) || !augMap[prereqName]) break;
+    visited.add(prereqName);
+    if (!want.has(prereqName)) {
+      want.add(prereqName);
+      addedPrereqs.push(prereqName);
+    }
+    cur = augMap[prereqName];
+  }
+  return addedPrereqs;
+}
+
+/**
  * Selects or deselects all currently filtered augmentations (excluding NFG).
+ * Selecting also ticks unowned prerequisites; deselecting clears chains safely
+ * while keeping prerequisites required by unselected-filter dependents checked.
  * @param {boolean} state - True to add to cart, false to remove.
  */
 function bulkSelectFiltered(state) {
-  lastFiltered.forEach((aug) => {
-    if (aug.name === 'NeuroFlux Governor') return;
-    if (state && !aug.own) want.add(aug.name);
-    else want.delete(aug.name);
-  });
+  if (state) {
+    lastFiltered.forEach((aug) => {
+      if (aug.name === 'NeuroFlux Governor' || aug.own) return;
+      addAugWithPrereqs(aug.name);
+    });
+    saveAndRender();
+    return;
+  }
+
+  const toRemove = new Set(
+    lastFiltered
+      .filter((aug) => aug.name !== 'NeuroFlux Governor' && want.has(aug.name))
+      .map((aug) => aug.name)
+  );
+  let changed = true;
+  while (changed && toRemove.size > 0) {
+    changed = false;
+    const deps = getSelectedPrereqDependents();
+    for (const name of [...toRemove]) {
+      const blocking = deps.get(name);
+      if (!blocking || !blocking.length) {
+        want.delete(name);
+        toRemove.delete(name);
+        changed = true;
+      }
+    }
+  }
   saveAndRender();
+
+  if (toRemove.size > 0) {
+    showToast(
+      `Kept ${toRemove.size} prerequisite(s) checked because selected augmentations still require them: ${[...toRemove].join(', ')}.`,
+      'warn'
+    );
+  }
+}
+
+/**
+ * Builds a map from each unowned prerequisite augmentation name to the sorted
+ * list of selected augmentations in `want` that require it directly or transitively.
+ * @returns {Map<string, string[]>} Map of prereqName -> dependent selected augmentation names.
+ */
+function getSelectedPrereqDependents() {
+  const depMap = new Map();
+  for (const selectedName of want) {
+    if (selectedName === 'NeuroFlux Governor' || owned.has(selectedName)) continue;
+    let cur = augMap[selectedName];
+    const visited = new Set([selectedName]);
+    while (cur && cur.prereq) {
+      const prereqName = cur.prereq;
+      if (visited.has(prereqName) || owned.has(prereqName) || !augMap[prereqName]) break;
+      visited.add(prereqName);
+      if (!depMap.has(prereqName)) depMap.set(prereqName, new Set());
+      depMap.get(prereqName).add(selectedName);
+      cur = augMap[prereqName];
+    }
+  }
+  const result = new Map();
+  for (const [prereqName, depSet] of depMap) {
+    result.set(prereqName, [...depSet].sort((a, b) => a.localeCompare(b)));
+  }
+  return result;
 }
 
 /**
@@ -206,12 +291,26 @@ function renderAug() {
   });
   lastFiltered = filtered;
 
+  const prereqDeps = getSelectedPrereqDependents();
   const tbody = document.getElementById('aBody');
   tbody.innerHTML = '';
 
   for (const aug of filtered) {
     const safeName = escapeHtml(aug.name);
     const isNFG = aug.name === 'NeuroFlux Governor';
+    const dependents = !isNFG && !aug.own ? prereqDeps.get(aug.name) : null;
+    const isSelectedPrereq = !!(aug.w && dependents && dependents.length);
+    const isAutoPrereq = !!(!aug.w && dependents && dependents.length);
+    const buyChkClass = isSelectedPrereq
+      ? ' class="buy-chk-prereq"'
+      : isAutoPrereq
+        ? ' class="buy-chk-autoprereq"'
+        : '';
+    const buyChkTitle = dependents && dependents.length
+      ? (aug.w
+          ? ` title="${escapeHtml(`Prerequisite for selected: ${dependents.join(', ')}`)}"`
+          : ` title="${escapeHtml(`Auto-included in Buy Order as prerequisite for: ${dependents.join(', ')}`)}"`)
+      : '';
     const statusBadge = aug.own
       ? '<span class="badge b-info">Owned</span>'
       : !aug.inf.avail
@@ -225,7 +324,7 @@ function renderAug() {
       <td data-label="Add to Cart">${
         isNFG
           ? '<span style="color:var(--muted)" title="Use NFG ADD LEVELS box above">Top</span>'
-          : `<input type="checkbox" data-role="want" data-aug-name="${safeName}" ${aug.w ? 'checked' : ''} ${aug.own ? 'disabled' : ''}>`
+          : `<input type="checkbox" data-role="want" data-aug-name="${safeName}"${buyChkClass}${buyChkTitle} ${aug.w ? 'checked' : ''} ${aug.own ? 'disabled' : ''}>`
       }</td>
       <td data-label="Owned">${
         isNFG
@@ -474,8 +573,20 @@ function bindEvents() {
     if (!augName) return;
 
     if (target.dataset.role === 'want') {
-      if (target.checked) want.add(augName);
-      else want.delete(augName);
+      if (target.checked) {
+        addAugWithPrereqs(augName);
+      } else {
+        const blockingDeps = getSelectedPrereqDependents().get(augName);
+        if (blockingDeps && blockingDeps.length) {
+          target.checked = true;
+          showToast(
+            `Cannot uncheck "${augName}" while required by selected: ${blockingDeps.join(', ')}. Deselect dependent(s) first.`,
+            'warn'
+          );
+          return;
+        }
+        want.delete(augName);
+      }
       saveAndRender();
     } else if (target.dataset.role === 'own') {
       if (target.checked) {
