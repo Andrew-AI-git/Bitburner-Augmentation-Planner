@@ -656,7 +656,21 @@ function bindEvents() {
   // Top bar actions & stat inputs
   document.getElementById('saveFile').addEventListener('change', loadSave);
   document.getElementById('autoFillBtn').addEventListener('click', autoFillHighestRep);
-  document.getElementById('exportBtn').addEventListener('click', exportNetscript);
+  document.getElementById('exportBtn').addEventListener('click', openExportModal);
+  document.getElementById('exportModalCloseX').addEventListener('click', closeExportModal);
+  document.getElementById('closeExportModalBtn').addEventListener('click', closeExportModal);
+  document.getElementById('selectScriptBtn').addEventListener('click', selectAllExportScript);
+  document.getElementById('copyScriptBtn').addEventListener('click', handleCopyExportScript);
+  document.getElementById('downloadScriptBtn').addEventListener('click', handleDownloadExportScript);
+  document.getElementById('exportModal').addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) closeExportModal();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      const modal = document.getElementById('exportModal');
+      if (modal && !modal.hidden) closeExportModal();
+    }
+  });
   document.getElementById('resetBtn').addEventListener('click', resetStorage);
 
   document.getElementById('cashIn').addEventListener('change', parseCash);
@@ -804,6 +818,119 @@ function bindEvents() {
   });
 
   window.addEventListener('resize', applyResponsiveLayout);
+}
+
+/** @type {number} Number of planned steps currently loaded into the Export modal */
+let currentExportStepCount = 0;
+
+/** @type {number|null} Active timeout handle for resetting Copy button feedback label */
+let copyFeedbackTimerId = null;
+
+/**
+ * Generates live `buy-augs.js` Netscript code for the current Buy Order and
+ * opens the Export modal with Copy and Download controls.
+ */
+function openExportModal() {
+  const result = generateBuyAugsScript();
+  if (!result) {
+    showToast('Select at least one augmentation (or NFG levels) first.', 'warn');
+    return;
+  }
+
+  currentExportStepCount = result.stepCount;
+  const modal = document.getElementById('exportModal');
+  const textarea = document.getElementById('exportScriptArea');
+  const stepInfo = document.getElementById('exportStepInfo');
+  const copyBtn = document.getElementById('copyScriptBtn');
+
+  if (textarea) textarea.value = result.code;
+  if (stepInfo) {
+    const lineCount = result.code.split('\n').length;
+    stepInfo.textContent = `${result.stepCount} planned step${result.stepCount === 1 ? '' : 's'} • ${lineCount} lines`;
+  }
+  if (copyBtn) copyBtn.innerHTML = '&#128203; Copy to Clipboard';
+  if (modal) modal.hidden = false;
+  if (textarea) {
+    textarea.focus();
+    textarea.setSelectionRange(0, 0);
+    textarea.scrollTop = 0;
+  }
+}
+
+/**
+ * Closes the Export `buy-augs.js` modal and returns focus to `#exportBtn`.
+ */
+function closeExportModal() {
+  const modal = document.getElementById('exportModal');
+  if (modal) modal.hidden = true;
+  const exportBtn = document.getElementById('exportBtn');
+  if (exportBtn && typeof exportBtn.focus === 'function') exportBtn.focus();
+}
+
+/**
+ * Focuses and selects all generated script text inside `#exportScriptArea`.
+ */
+function selectAllExportScript() {
+  const textarea = document.getElementById('exportScriptArea');
+  if (!textarea) return;
+  textarea.focus();
+  textarea.select();
+}
+
+/**
+ * Copies the generated `buy-augs.js` code to the system clipboard using the async
+ * Clipboard API with a graceful selection + `execCommand` fallback for restricted contexts.
+ * @returns {Promise<void>}
+ */
+async function handleCopyExportScript() {
+  const textarea = document.getElementById('exportScriptArea');
+  const copyBtn = document.getElementById('copyScriptBtn');
+  if (!textarea || !textarea.value) return;
+
+  const code = textarea.value;
+  let copied = false;
+
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(code);
+      copied = true;
+    } catch (err) {
+      copied = false;
+    }
+  }
+
+  if (!copied) {
+    textarea.focus();
+    textarea.select();
+    try {
+      copied = typeof document.execCommand === 'function' && document.execCommand('copy');
+    } catch (err) {
+      copied = false;
+    }
+  }
+
+  if (copied) {
+    if (copyBtn) {
+      copyBtn.textContent = '✓ Copied!';
+      if (copyFeedbackTimerId !== null) clearTimeout(copyFeedbackTimerId);
+      copyFeedbackTimerId = setTimeout(() => {
+        copyBtn.innerHTML = '&#128203; Copy to Clipboard';
+        copyFeedbackTimerId = null;
+      }, 1800);
+    }
+    showToast(`Copied buy-augs.js (${currentExportStepCount} planned steps) to clipboard.`, 'success');
+  } else {
+    showToast('Clipboard access blocked — script selected below, press Ctrl+C / Cmd+C to copy.', 'warn');
+  }
+}
+
+/**
+ * Downloads the currently previewed `buy-augs.js` script as a `.js` file.
+ */
+function handleDownloadExportScript() {
+  const textarea = document.getElementById('exportScriptArea');
+  if (!textarea || !textarea.value) return;
+  downloadNetscriptFile(textarea.value, currentExportStepCount);
 }
 
 /** @type {number|null} Active timeout handle for hourly circadian bonus rollover */

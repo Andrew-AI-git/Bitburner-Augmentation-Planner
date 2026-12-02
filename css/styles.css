@@ -890,3 +890,99 @@ input[type="checkbox"].buy-chk-autoprereq {
   text-overflow: ellipsis;
 }
 
+/* --------------------------------------------------------------------------
+   Export Netscript Modal
+   -------------------------------------------------------------------------- */
+
+.modal-backdrop[hidden] {
+  display: none;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgba(1, 4, 9, 0.76);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 2.5vw, 24px);
+}
+
+.modal-dialog {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+  width: min(860px, 100%);
+  max-height: min(86vh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-head code {
+  color: var(--blue);
+}
+
+.modal-close-btn {
+  padding: 3px 8px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.modal-body {
+  padding: 12px 14px;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.script-textarea {
+  width: 100%;
+  min-height: 320px;
+  max-height: 56vh;
+  resize: vertical;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  tab-size: 2;
+  outline: none;
+}
+
+.script-textarea:focus {
+  border-color: var(--blue);
+}
+
+.modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: rgba(13, 17, 23, 0.45);
+}
+
+.modal-foot-left,
+.modal-foot-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

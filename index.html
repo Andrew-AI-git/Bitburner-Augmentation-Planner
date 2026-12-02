@@ -197,6 +197,31 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle" hidden>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="exportModalTitle">Export Bitburner Singularity Script (<code>buy-augs.js</code>)</h3>
+          <div class="subtitle" id="exportStepInfo">0 planned steps</div>
+        </div>
+        <button type="button" class="btn modal-close-btn" id="exportModalCloseX" aria-label="Close export dialog">&times;</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="exportScriptArea" class="script-textarea" readonly spellcheck="false" aria-label="Generated buy-augs.js Netscript code"></textarea>
+      </div>
+      <div class="modal-foot">
+        <div class="modal-foot-left">
+          <button type="button" class="btn" id="selectScriptBtn">Select All</button>
+        </div>
+        <div class="modal-foot-right">
+          <button type="button" class="btn btn-blue" id="copyScriptBtn">&#128203; Copy to Clipboard</button>
+          <button type="button" class="btn btn-ok" id="downloadScriptBtn">&#11015; Download buy-augs.js</button>
+          <button type="button" class="btn" id="closeExportModalBtn">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>

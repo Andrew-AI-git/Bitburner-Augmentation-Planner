@@ -3,14 +3,14 @@
 // ============================================================================
 
 /**
- * Generates and downloads a Bitburner Singularity `buy-augs.js` script
- * matching the current Optimal Buy Order schedule.
+ * Generates Bitburner Singularity `buy-augs.js` source code matching the current
+ * Optimal Buy Order schedule, preserving Bitburner v3 `ns.format.number` syntax.
+ * @returns {{code: string, stepCount: number}|null} Generated script payload, or null if schedule is empty.
  */
-function exportNetscript() {
+function generateBuyAugsScript() {
   const sched = buildSchedule();
   if (!sched.length) {
-    showToast('Select at least one augmentation (or NFG levels) first.', 'warn');
-    return;
+    return null;
   }
 
   const plan = sched.map((step) => ({
@@ -69,6 +69,15 @@ export async function main(ns) {
   }
 }`;
 
+  return { code, stepCount: plan.length };
+}
+
+/**
+ * Triggers a browser file download for the generated `buy-augs.js` Netscript code.
+ * @param {string} code - Generated Netscript source code.
+ * @param {number} stepCount - Number of planned steps in the script.
+ */
+function downloadNetscriptFile(code, stepCount) {
   const blob = new Blob([code], { type: 'text/javascript' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -77,7 +86,20 @@ export async function main(ns) {
   link.click();
   URL.revokeObjectURL(url);
 
-  showToast(`Exported buy-augs.js (${plan.length} planned steps).`, 'success');
+  showToast(`Downloaded buy-augs.js (${stepCount} planned steps).`, 'success');
+}
+
+/**
+ * Generates and directly downloads a Bitburner Singularity `buy-augs.js` script
+ * matching the current Optimal Buy Order schedule.
+ */
+function exportNetscript() {
+  const result = generateBuyAugsScript();
+  if (!result) {
+    showToast('Select at least one augmentation (or NFG levels) first.', 'warn');
+    return;
+  }
+  downloadNetscriptFile(result.code, result.stepCount);
 }
 
 /**
