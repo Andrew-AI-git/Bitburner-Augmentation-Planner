@@ -45,16 +45,16 @@ export async function main(ns) {
       const reqRep = ns.singularity.getAugmentationRepReq(step.name);
       const validFac = step.factions.find(f => joined.includes(f) && ns.singularity.getFactionRep(f) >= reqRep);
       if (!validFac) {
-        skipped.push(\`\${step.name} (need \${ns.formatNumber(reqRep)} rep in joined faction)\`);
+        skipped.push(\`\${step.name} (need \${ns.format.number(reqRep)} rep in joined faction)\`);
         continue;
       }
       if (ns.getServerMoneyAvailable("home") < cost) {
-        skipped.push(\`\${step.name} (need \${ns.formatNumber(cost)} cash)\`);
+        skipped.push(\`\${step.name} (need \${ns.format.number(cost)} cash)\`);
         continue;
       }
       if (ns.singularity.purchaseAugmentation(validFac, step.name)) {
         bought++;
-        ns.tprint(\`SUCCESS: Purchased \${step.name} from \${validFac} for $\${ns.formatNumber(cost)}\`);
+        ns.tprint(\`SUCCESS: Purchased \${step.name} from \${validFac} for $\${ns.format.number(cost)}\`);
       } else {
         skipped.push(\`\${step.name} (purchase returned false)\`);
       }
