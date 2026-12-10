@@ -15,7 +15,7 @@ function generateBuyAugsScript() {
 
   const plan = sched.map((step) => ({
     name: step.isNFG ? 'NeuroFlux Governor' : step.aug.name,
-    factions: step.aug.factions
+    factions: getEffectiveFactions(step.isNFG ? augMap['NeuroFlux Governor'] : step.aug)
   }));
 
   const code = `/** @param {NS} ns */
@@ -220,12 +220,33 @@ async function loadSave(ev) {
     circadianState.lastAugReset = Number.isFinite(augResetTs) && augResetTs > 0 ? augResetTs : null;
     circadianState.lastSave = Number.isFinite(saveTs) && saveTs > 0 ? saveTs : null;
 
+    const rawGang = player.gang && (player.gang.data || player.gang);
+    const gangFacName =
+      rawGang && typeof rawGang.facName === 'string' && GANG_ELIGIBLE_FACTIONS.includes(rawGang.facName)
+        ? rawGang.facName
+        : '';
+    const bnSfLvl = extractSourceFileLevel(player, bitNodeN);
+    gangState = {
+      faction: gangFacName,
+      rulesMode: bitNodeN === 2 ? 'bn2' : 'activeBn',
+      bitNodeN,
+      sfLvl: bnSfLvl
+    };
+    if (gangFacName) {
+      const gf = FACTIONS.find((f) => f.name === gangFacName);
+      if (gf) {
+        gf.joined = true;
+        gf.invited = false;
+      }
+    }
+
     document.getElementById('nfgBaseIn').value = nfgLvl;
     saveAndRender();
 
     const specialNote = specialOwned.size ? ` (+${specialOwned.size} special)` : '';
+    const gangNote = gangFacName ? ` | Gang: ${gangFacName}` : '';
     showToast(
-      `Loaded BN${bitNodeN} save! Cash: ${fmtM(cash)} | Joined: ${joinedSet.size} | Invited: ${invitedCount} | Owned Augs: ${owned.size}${specialNote} | NFG Lvl: ${nfgLvl}`,
+      `Loaded BN${bitNodeN} save! Cash: ${fmtM(cash)} | Joined: ${joinedSet.size} | Invited: ${invitedCount} | Owned Augs: ${owned.size}${specialNote} | NFG Lvl: ${nfgLvl}${gangNote}`,
       'success'
     );
   } catch (err) {

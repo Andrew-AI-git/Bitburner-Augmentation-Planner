@@ -636,3 +636,268 @@ function getAugEffectsTooltip(aug, nowMs = Date.now()) {
   return lines.join('\n');
 }
 
+/**
+ * Official 7 Bitburner factions eligible to host a player-created Gang (`AllGangs.ts`).
+ * @type {string[]}
+ */
+const GANG_ELIGIBLE_FACTIONS = [
+  'Slum Snakes',
+  'Tetrads',
+  'The Syndicate',
+  'The Dark Army',
+  'Speakers for the Dead',
+  'NiteSec',
+  'The Black Hand'
+];
+
+/**
+ * Official per-BitNode `GangUniqueAugs` multipliers (`BitNode.tsx`),
+ * governing the fraction of non-native single-faction augmentations unlocked by a Gang.
+ * BitNode 12 scales as `1 / 1.02^(sf12Level + 1)`.
+ * @type {Record<number, number>}
+ */
+const BITNODE_GANG_UNIQUE_AUGS = {
+  1: 1,
+  2: 1,
+  3: 0.5,
+  4: 0.5,
+  5: 0.5,
+  6: 0.2,
+  7: 0.2,
+  8: 0,
+  9: 0.25,
+  10: 0.25,
+  11: 0.75,
+  13: 0.1,
+  14: 0.4,
+  15: 0.3
+};
+
+/**
+ * Resolves the `GangUniqueAugs` multiplier for a BitNode and active Source-File 12 level.
+ * @param {number} bitNodeN - BitNode number (1–15).
+ * @param {number} [sf12Level=0] - Active Source-File 12 level (used in BN12).
+ * @returns {number} Probability threshold in [0, 1].
+ */
+function getBitNodeGangUniqueMult(bitNodeN, sf12Level = 0) {
+  if (bitNodeN === 12) {
+    return 1 / Math.pow(1.02, Math.max(0, sf12Level) + 1);
+  }
+  return BITNODE_GANG_UNIQUE_AUGS[bitNodeN] !== undefined ? BITNODE_GANG_UNIQUE_AUGS[bitNodeN] : 1;
+}
+
+/**
+ * Official Bitburner `SFC32RNG` seeded PRNG (`src/Casino/RNG.ts`), used verbatim by
+ * `getFactionAugmentationsFiltered` to filter non-native unique augs for Gangs.
+ * @param {string} seed - Seed string (e.g. `"BN3.1"`).
+ * @returns {function(): number} Deterministic PRNG returning floats in `[0, 1)`.
+ */
+function createSfc32Rng(seed) {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i++) {
+    h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  const genSeed = () => {
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return (h ^= h >>> 16) >>> 0;
+  };
+  let a = genSeed();
+  let b = genSeed();
+  let c = genSeed();
+  let d = genSeed();
+  return () => {
+    a >>>= 0;
+    b >>>= 0;
+    c >>>= 0;
+    d >>>= 0;
+    let t = (a + b) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = (c << 21) | (c >>> 11);
+    d = (d + 1) | 0;
+    t = (t + d) | 0;
+    c = (c + t) | 0;
+    return (t >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Exact `AugmentationName` enum iteration order of all 97 non-special augmentations
+ * (`src/Augmentation/Enums.ts`), preserving exact `SFC32RNG` step alignment.
+ * @type {string[]}
+ */
+const ENUM_NON_SPECIAL_AUG_ORDER = [
+  'Augmented Targeting I',
+  'Augmented Targeting II',
+  'Augmented Targeting III',
+  'Synthetic Heart',
+  'Synfibril Muscle',
+  'Combat Rib I',
+  'Combat Rib II',
+  'Combat Rib III',
+  'Nanofiber Weave',
+  'NEMEAN Subdermal Weave',
+  'Wired Reflexes',
+  'Graphene Bone Lacings',
+  'Bionic Spine',
+  'Graphene Bionic Spine Upgrade',
+  'Bionic Legs',
+  'Graphene Bionic Legs Upgrade',
+  'Speech Processor Implant',
+  'TITN-41 Gene-Modification Injection',
+  'Enhanced Social Interaction Implant',
+  'BitWire',
+  'Artificial Bio-neural Network Implant',
+  'Artificial Synaptic Potentiation',
+  'Enhanced Myelin Sheathing',
+  'Synaptic Enhancement Implant',
+  'Neural-Retention Enhancement',
+  'DataJack',
+  'Embedded Netburner Module',
+  'Embedded Netburner Module Core Implant',
+  'Embedded Netburner Module Core V2 Upgrade',
+  'Embedded Netburner Module Core V3 Upgrade',
+  'Embedded Netburner Module Analyze Engine',
+  'Embedded Netburner Module Direct Memory Access Upgrade',
+  'Neuralstimulator',
+  'Neural Accelerator',
+  'Cranial Signal Processors - Gen I',
+  'Cranial Signal Processors - Gen II',
+  'Cranial Signal Processors - Gen III',
+  'Cranial Signal Processors - Gen IV',
+  'Cranial Signal Processors - Gen V',
+  'Neuronal Densification',
+  'Neuroreceptor Management Implant',
+  'Nuoptimal Nootropic Injector Implant',
+  'Speech Enhancement',
+  'FocusWire',
+  'PC Direct-Neural Interface',
+  'PC Direct-Neural Interface Optimization Submodule',
+  'PC Direct-Neural Interface NeuroNet Injector',
+  'PCMatrix',
+  'ADR-V1 Pheromone Gene',
+  'ADR-V2 Pheromone Gene',
+  "The Shadow's Simulacrum",
+  'Hacknet Node CPU Architecture Neural-Upload',
+  'Hacknet Node Cache Architecture Neural-Upload',
+  'Hacknet Node NIC Architecture Neural-Upload',
+  'Hacknet Node Kernel Direct-Neural Interface',
+  'Hacknet Node Core Direct-Neural Interface',
+  'Neurotrainer I',
+  'Neurotrainer II',
+  'Neurotrainer III',
+  'HyperSight Corneal Implant',
+  'LuminCloaking-V1 Skin Implant',
+  'LuminCloaking-V2 Skin Implant',
+  'HemoRecirculator',
+  'SmartSonar Implant',
+  'Power Recirculation Core',
+  'QLink',
+  'SPTN-97 Gene Modification',
+  'ECorp HVMind Implant',
+  'CordiARC Fusion Reactor',
+  'SmartJaw',
+  'Neotra',
+  'Xanipher',
+  'nextSENS Gene Modification',
+  'OmniTek InfoLoad',
+  'Photosynthetic Cells',
+  'BitRunners Neurolink',
+  'The Black Hand',
+  'Unstable Circadian Modulator',
+  'CRTX42-AA Gene Modification',
+  'Neuregen Gene Modification',
+  'CashRoot Starter Kit',
+  'NutriGen Implant',
+  'INFRARET Enhancement',
+  'DermaForce Particle Barrier',
+  'Graphene BrachiBlades Upgrade',
+  'Graphene Bionic Arms Upgrade',
+  'BrachiBlades',
+  'Bionic Arms',
+  'Social Negotiation Assistant (S.N.A)',
+  'Hydroflame Left Arm',
+  'Eloquence Module',
+  'Golden Tongue Module',
+  'Glibness Enhancement',
+  'Magnetism Amplifier',
+  'The Illustrated Primer',
+  'Social Dynamics Processor',
+  'Neural Wit Amplifier'
+];
+
+/**
+ * Computes the exact set of augmentations purchasable through a player-created Gang
+ * matching `getFactionAugmentationsFiltered` in Bitburner (`FactionHelpers.tsx`).
+ * @param {string} gangFaction - Active Gang faction name (empty if no Gang).
+ * @param {'bn2'|'activeBn'} [rulesMode='bn2'] - BN2 full rules vs active BitNode rules.
+ * @param {number} [bitNodeN=2] - BitNode number (1–15) used when `rulesMode === 'activeBn'`.
+ * @param {number} [sfLvl=0] - Active Source-File level for `bitNodeN`.
+ * @returns {Set<string>} Canonical augmentation names available from the Gang faction.
+ */
+function computeGangUnlockedAugs(gangFaction, rulesMode = 'bn2', bitNodeN = 2, sfLvl = 0) {
+  const unlocked = new Set();
+  if (!gangFaction || !GANG_ELIGIBLE_FACTIONS.includes(gangFaction)) {
+    return unlocked;
+  }
+
+  const bn = rulesMode === 'bn2' ? 2 : Math.max(1, Math.min(15, Number(bitNodeN) || 2));
+  const sf = rulesMode === 'bn2' ? 0 : Math.max(0, Number(sfLvl) || 0);
+  const gangUniqueMult = getBitNodeGangUniqueMult(bn, sf);
+  const rng = createSfc32Rng(`BN${bn}.${sf}`);
+
+  for (const augName of ENUM_NON_SPECIAL_AUG_ORDER) {
+    const aug = augMap[augName];
+    if (!aug) continue;
+    if (aug.factions.length > 1 || aug.factions.includes(gangFaction)) {
+      unlocked.add(augName);
+    } else if (rng() >= 1 - gangUniqueMult) {
+      unlocked.add(augName);
+    }
+  }
+
+  if (bn === 2) {
+    unlocked.add('The Red Pill');
+  }
+  return unlocked;
+}
+
+/**
+ * Precomputed map from each prerequisite augmentation name to all direct and transitive
+ * dependent augmentations in `AUGS` that require it (`depth = 1` means direct prerequisite).
+ * @type {Map<string, Array<{name: string, depth: number, via: string}>>}
+ */
+const PREREQ_DEPENDENTS_MAP = (() => {
+  const depMap = new Map();
+  for (const aug of AUGS) {
+    let cur = aug;
+    let prevName = aug.name;
+    let depth = 1;
+    const visited = new Set([aug.name]);
+    while (cur && cur.prereq) {
+      const prereqName = cur.prereq;
+      if (visited.has(prereqName) || !augMap[prereqName]) break;
+      visited.add(prereqName);
+      if (!depMap.has(prereqName)) depMap.set(prereqName, new Map());
+      const existing = depMap.get(prereqName).get(aug.name);
+      if (!existing || depth < existing.depth) {
+        depMap.get(prereqName).set(aug.name, { name: aug.name, depth, via: prevName });
+      }
+      prevName = prereqName;
+      cur = augMap[prereqName];
+      depth++;
+    }
+  }
+  const result = new Map();
+  for (const [prereqName, innerMap] of depMap) {
+    result.set(
+      prereqName,
+      [...innerMap.values()].sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name))
+    );
+  }
+  return result;
+})();
+
+

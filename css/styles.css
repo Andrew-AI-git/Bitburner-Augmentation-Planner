@@ -311,6 +311,80 @@ h3 {
   background: rgba(88, 166, 255, 0.06);
 }
 
+.fac-item.gang-active {
+  border-color: rgba(210, 153, 34, 0.7);
+  background: rgba(210, 153, 34, 0.07);
+}
+
+.gang-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 7px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.gang-bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.gang-label {
+  font-size: 11px;
+  font-weight: bold;
+  color: var(--warn);
+  white-space: nowrap;
+}
+
+.gang-select {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.gang-select:hover,
+.gang-select:focus {
+  border-color: var(--warn);
+  outline: none;
+}
+
+.gang-select[hidden] {
+  display: none;
+}
+
+.gang-bar-summary {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gang-bar-summary.is-active {
+  color: var(--warn);
+  font-weight: bold;
+}
+
+.fac-gang-badge {
+  font-size: 10px;
+  font-weight: bold;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(210, 153, 34, 0.18);
+  border: 1px solid rgba(210, 153, 34, 0.55);
+  color: var(--warn);
+  white-space: nowrap;
+  cursor: help;
+}
+
 .fac-left {
   display: flex;
   align-items: center;
@@ -545,6 +619,36 @@ input[type="checkbox"].buy-chk-autoprereq {
 .fac-tag-invited {
   color: var(--blue);
   font-weight: bold;
+}
+
+.fac-tag-gang {
+  color: var(--warn);
+  font-weight: bold;
+  cursor: help;
+}
+
+.prereq-cell-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.card-mode .prereq-cell-wrap {
+  align-items: flex-end;
+}
+
+.prereq-dep-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(210, 153, 34, 0.14);
+  border: 1px solid rgba(210, 153, 34, 0.45);
+  color: var(--warn);
+  cursor: help;
+  white-space: nowrap;
 }
 
 .nowrap {

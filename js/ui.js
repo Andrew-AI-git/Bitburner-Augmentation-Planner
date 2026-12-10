@@ -132,38 +132,88 @@ function getUnownedExclusivesByFaction() {
  * @param {string[]} factionNames - Offering faction names.
  * @returns {string} Comma-separated string with `[INVITED]` tags.
  */
-function formatFactionsPlain(factionNames) {
+function formatFactionsPlain(factionNames, aug = null) {
   const invitedSet = new Set(FACTIONS.filter((f) => f.invited && !f.joined).map((f) => f.name));
-  return factionNames
-    .map((name) => (invitedSet.has(name) ? `${name} [INVITED]` : name))
-    .join(', ');
-}
-
-/**
- * Formats an array of faction names into safe HTML, highlighting pending invites.
- * @param {string[]} factionNames - Offering faction names.
- * @returns {string} Escaped HTML string with `.fac-tag-invited` spans.
- */
-function formatFactionsHtml(factionNames) {
-  const invitedSet = new Set(FACTIONS.filter((f) => f.invited && !f.joined).map((f) => f.name));
+  const gangFac = gangState.faction;
   return factionNames
     .map((name) => {
-      const safe = escapeHtml(name);
-      return invitedSet.has(name)
-        ? `<span class="fac-tag-invited" title="Pending faction invite">${safe} [Invited]</span>`
-        : safe;
+      const tags = [];
+      if (gangFac && name === gangFac && aug && !aug.factions.includes(name)) tags.push('GANG');
+      if (invitedSet.has(name)) tags.push('INVITED');
+      return tags.length ? `${name} [${tags.join(', ')}]` : name;
     })
     .join(', ');
 }
 
 /**
- * Renders the Factions & Reputation grid according to `#fSearch`.
+ * Formats an array of faction names into safe HTML, highlighting pending invites and Gang unlocks.
+ * @param {string[]} factionNames - Offering faction names.
+ * @param {object|null} [aug=null] - Optional augmentation record to distinguish native vs Gang-unlocked access.
+ * @returns {string} Escaped HTML string with `.fac-tag-invited` / `.fac-tag-gang` spans.
+ */
+function formatFactionsHtml(factionNames, aug = null) {
+  const invitedSet = new Set(FACTIONS.filter((f) => f.invited && !f.joined).map((f) => f.name));
+  const gangFac = gangState.faction;
+  return factionNames
+    .map((name) => {
+      const safe = escapeHtml(name);
+      if (gangFac && name === gangFac && aug && !aug.factions.includes(name)) {
+        return `<span class="fac-tag-gang" title="Unlocked via active player Gang">${safe} [Gang]</span>`;
+      }
+      if (invitedSet.has(name)) {
+        return `<span class="fac-tag-invited" title="Pending faction invite">${safe} [Invited]</span>`;
+      }
+      if (gangFac && name === gangFac && (!aug || aug.name !== 'NeuroFlux Governor')) {
+        return `${safe} <span class="fac-tag-gang" title="Active player Gang faction">[Gang]</span>`;
+      }
+      return safe;
+    })
+    .join(', ');
+}
+
+/**
+ * Syncs Gang controls (`#gangFacSelect`, `#gangRulesSelect`, `#gangBnSelect`) and status summary.
+ */
+function renderGangControls() {
+  const facSel = document.getElementById('gangFacSelect');
+  const rulesSel = document.getElementById('gangRulesSelect');
+  const bnSel = document.getElementById('gangBnSelect');
+  const summaryEl = document.getElementById('gangSummary');
+  if (!facSel || !rulesSel || !bnSel || !summaryEl) return;
+
+  facSel.value = gangState.faction || '';
+  rulesSel.value = gangState.rulesMode;
+  bnSel.value = String(gangState.bitNodeN || 2);
+  bnSel.hidden = gangState.rulesMode !== 'activeBn';
+
+  if (!gangState.faction) {
+    summaryEl.textContent = 'No active Gang';
+    summaryEl.classList.remove('is-active');
+    return;
+  }
+
+  const gangAugs = getGangAugSet();
+  const bn = gangState.rulesMode === 'bn2' ? 2 : gangState.bitNodeN;
+  const sf = gangState.rulesMode === 'bn2' ? 0 : gangState.sfLvl;
+  const uniquePct = Math.round(getBitNodeGangUniqueMult(bn, sf) * 100);
+  const trpNote = bn === 2 ? ' + The Red Pill' : '';
+  summaryEl.textContent =
+    gangState.rulesMode === 'bn2'
+      ? `${gangState.faction} • BN2 (${gangAugs.size} augs${trpNote})`
+      : `${gangState.faction} • BN${bn} (${uniquePct}% unique, ${gangAugs.size} augs${trpNote})`;
+  summaryEl.classList.add('is-active');
+}
+
+/**
+ * Renders the Factions & Reputation grid according to `#fSearch` and syncs Gang controls.
  */
 function renderFac() {
+  renderGangControls();
   const query = document.getElementById('fSearch').value.toLowerCase();
   const container = document.getElementById('fBody');
   container.innerHTML = '';
   const exclByFac = getUnownedExclusivesByFaction();
+  const gangAugCount = gangState.faction ? getGangAugSet().size : 0;
   let joinedCount = 0;
   let invitedCount = 0;
 
@@ -178,11 +228,16 @@ function renderFac() {
     const safeCat = escapeHtml(faction.cat);
     const exclList = exclByFac.get(faction.name) || [];
     const exclTitle = exclList.length
-      ? `Unowned exclusive augmentations (${exclList.length}): ${exclList.join(', ')}`
-      : 'No unowned faction-exclusive augmentations remaining';
+      ? `Unowned native faction-exclusive augmentations (${exclList.length}): ${exclList.join(', ')}`
+      : 'No unowned native faction-exclusive augmentations remaining';
     const isInvited = !faction.joined && faction.invited;
+    const isGang = !!gangState.faction && gangState.faction === faction.name;
+    const gangBadgeHtml = isGang
+      ? `<span class="fac-gang-badge" title="Active player Gang unlocks ${gangAugCount} augmentations">Gang</span>`
+      : '';
     const item = document.createElement('div');
-    item.className = 'fac-item' + (faction.joined ? ' joined' : isInvited ? ' invited' : '');
+    item.className =
+      'fac-item' + (faction.joined ? ' joined' : isInvited ? ' invited' : '') + (isGang ? ' gang-active' : '');
     item.innerHTML = `
       <div class="fac-left">
         <input type="checkbox" data-role="joined" data-faction-index="${index}" ${faction.joined ? 'checked' : ''} title="Joined faction">
@@ -190,6 +245,7 @@ function renderFac() {
           <div class="fac-name" style="color:${faction.joined || isInvited ? 'var(--text)' : 'var(--muted)'}" title="${safeName}">${safeName}</div>
           <div class="fac-subrow">
             <span class="fac-cat">${safeCat}</span>
+            ${gangBadgeHtml}
             <span class="fac-excl-badge${exclList.length === 0 ? ' is-zero' : ''}" title="${escapeHtml(exclTitle)}">${exclList.length} excl</span>
           </div>
         </div>
@@ -272,7 +328,7 @@ function bulkSelectFiltered(state) {
       return aug && !getInfo(aug).avail;
     });
     if (unjoinedAdded.length) {
-      const neededFactions = [...new Set(unjoinedAdded.flatMap((name) => augMap[name].factions))];
+      const neededFactions = [...new Set(unjoinedAdded.flatMap((name) => getEffectiveFactions(augMap[name])))];
       showToast(
         `${unjoinedAdded.length} selected augmentation(s) have no joined faction (marked red). Available via: ${formatFactionsPlain(neededFactions)}.`,
         'warn'
@@ -368,7 +424,7 @@ function renderAug() {
     } else if (tagFilter !== 'ALL' && aug.tag !== tagFilter) {
       return false;
     }
-    if (query && !(aug.name + ' ' + getAugEffectsSearchText(aug) + ' ' + aug.factions.join(' ')).toLowerCase().includes(query)) {
+    if (query && !(aug.name + ' ' + getAugEffectsSearchText(aug) + ' ' + aug.inf.effectiveFactions.join(' ')).toLowerCase().includes(query)) {
       return false;
     }
     return true;
@@ -382,7 +438,11 @@ function renderAug() {
     else if (sCol === 'price') cmp = a.effPrice - b.effPrice;
     else if (sCol === 'rep') cmp = a.effRep - b.effRep;
     else if (sCol === 'stat') cmp = a.inf.short - b.inf.short;
-    else if (sCol === 'factions') cmp = a.factions.join(', ').localeCompare(b.factions.join(', ')) || a.name.localeCompare(b.name);
+    else if (sCol === 'factions') {
+      cmp =
+        a.inf.effectiveFactions.join(', ').localeCompare(b.inf.effectiveFactions.join(', ')) ||
+        a.name.localeCompare(b.name);
+    }
     return sAsc ? cmp : -cmp;
   });
   lastFiltered = filtered;
@@ -410,7 +470,7 @@ function renderAug() {
     const titleParts = [];
     if (isSelectedUnjoined) {
       titleParts.push(
-        `Not available through any currently joined faction. Available via: ${formatFactionsPlain(aug.factions)}`
+        `Not available through any currently joined faction. Available via: ${formatFactionsPlain(aug.inf.effectiveFactions, aug)}`
       );
     }
     if (dependents && dependents.length) {
@@ -422,6 +482,12 @@ function renderAug() {
     }
     const buyChkTitle = titleParts.length ? ` title="${escapeHtml(titleParts.join(' | '))}"` : '';
 
+    const readyProviderLabel = aug.inf.best
+      ? aug.inf.viaGang && aug.inf.best.name === gangState.faction
+        ? `${escapeHtml(aug.inf.best.name)} [Gang]`
+        : escapeHtml(aug.inf.best.name)
+      : '';
+
     const statusBadge = aug.own
       ? '<span class="badge b-info">Owned</span>'
       : !aug.inf.avail
@@ -429,7 +495,7 @@ function renderAug() {
           ? '<span class="badge b-bad">Not Joined</span> <span class="badge b-info">Invited</span>'
           : '<span class="badge b-bad">Not Joined</span>'
         : aug.inf.ready
-          ? `<span class="badge b-ok">Ready (${escapeHtml(aug.inf.best.name)})</span>`
+          ? `<span class="badge b-ok">Ready (${readyProviderLabel})</span>`
           : `<span class="badge b-warn">Need ${fmtN(aug.inf.short)}</span>`;
 
     const isCircadian = aug.name === 'Unstable Circadian Modulator';
@@ -470,6 +536,25 @@ function renderAug() {
       effectsCellHtml = `<td data-label="Effects" class="col-effects${effectsTooltip ? ' has-lore' : ''}"${effectsTooltip ? ` title="${escapeHtml(effectsTooltip)}"` : ''}>${escapeHtml(effectsText)}</td>`;
     }
 
+    const reqByList = PREREQ_DEPENDENTS_MAP.get(aug.name) || [];
+    const reqByTitle = reqByList.length
+      ? `Required as prerequisite by ${reqByList.length} augmentation(s):\n` +
+        reqByList
+          .map((dep) => {
+            const statusTag = owned.has(dep.name) ? ' [Owned]' : want.has(dep.name) ? ' [Selected]' : '';
+            const viaText = dep.depth === 1 ? 'Direct' : `via ${dep.via}`;
+            return `• ${dep.name} (${viaText})${statusTag}`;
+          })
+          .join('\n')
+      : '';
+    const prereqUpstreamHtml = aug.prereq ? `<span>${escapeHtml(aug.prereq)}</span>` : reqByList.length ? '' : '—';
+    const prereqDepBadgeHtml = reqByList.length
+      ? `<span class="prereq-dep-badge" title="${escapeHtml(reqByTitle)}">Req by ${reqByList.length}</span>`
+      : '';
+    const prereqCellHtml = reqByList.length
+      ? `<div class="prereq-cell-wrap">${prereqUpstreamHtml}${prereqDepBadgeHtml}</div>`
+      : prereqUpstreamHtml;
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td data-label="Add to Cart">${
@@ -483,14 +568,14 @@ function renderAug() {
           : `<input type="checkbox" data-role="own" data-aug-name="${safeName}" ${aug.own ? 'checked' : ''}>`
       }</td>
       <td class="card-title">
-        <div style="font-weight:bold;color:${aug.w ? (isSelectedUnjoined ? 'var(--danger)' : 'var(--accent)') : 'var(--text)'}">${safeName}</div>
+        <div style="font-weight:bold;color:${aug.w ? (isSelectedUnjoined ? 'var(--danger)' : 'var(--accent)') : 'var(--text)'}"${reqByTitle ? ` title="${escapeHtml(reqByTitle)}"` : ''}>${safeName}</div>
         <span class="badge b-info" style="font-size:10px">${escapeHtml(aug.tag)}</span>
       </td>
       <td data-label="Base Price" class="nowrap">${fmtM(aug.effPrice)}</td>
       <td data-label="Rep Req" class="nowrap">${fmtN(aug.effRep)}</td>
       <td data-label="Status">${statusBadge}</td>
-      <td data-label="Prereq" class="text-muted-sm">${aug.prereq ? escapeHtml(aug.prereq) : '—'}</td>
-      <td data-label="Factions" class="col-factions">${formatFactionsHtml(aug.factions)}</td>
+      <td data-label="Prereq" class="text-muted-sm">${prereqCellHtml}</td>
+      <td data-label="Factions" class="col-factions">${formatFactionsHtml(aug.inf.effectiveFactions, aug)}</td>
       ${effectsCellHtml}
     `;
     tbody.appendChild(tr);
@@ -517,9 +602,13 @@ function renderOrd() {
         ? '<span class="badge b-ok">Ready</span>'
         : `<span class="badge b-warn">Need ${fmtN(inf.short)}</span>`;
 
+    const gangTag =
+      inf.best && inf.viaGang && inf.best.name === gangState.faction
+        ? ' <span class="fac-tag-gang" title="Available via active player Gang">[Gang]</span>'
+        : '';
     const bestFactionText = inf.best
-      ? `${escapeHtml(inf.best.name)} (${fmtN(inf.maxR)} rep)`
-      : formatFactionsHtml(step.aug.factions.slice(0, 3));
+      ? `${escapeHtml(inf.best.name)}${gangTag} (${fmtN(inf.maxR)} rep)`
+      : formatFactionsHtml(inf.effectiveFactions.slice(0, 3), step.aug);
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
@@ -686,12 +775,36 @@ function bindEvents() {
     saveAndRender();
   });
 
-  // Factions panel controls & delegated faction grid listener
+  // Factions & Gang controls + delegated faction grid listener
   document.getElementById('toggleFacBtn').addEventListener('click', toggleFacPanel);
   document.getElementById('fSearch').addEventListener('input', renderFac);
   document.getElementById('joinAllBtn').addEventListener('click', () => setAllFac(true));
   document.getElementById('joinNoneBtn').addEventListener('click', () => setAllFac(false));
   document.getElementById('clearInvitesBtn').addEventListener('click', clearAllInvites);
+
+  document.getElementById('gangFacSelect').addEventListener('change', (ev) => {
+    const selectedFac = ev.target.value || '';
+    gangState.faction = GANG_ELIGIBLE_FACTIONS.includes(selectedFac) ? selectedFac : '';
+    if (gangState.faction) {
+      const targetFac = FACTIONS.find((f) => f.name === gangState.faction);
+      if (targetFac) {
+        targetFac.joined = true;
+        targetFac.invited = false;
+      }
+    }
+    saveAndRender();
+  });
+
+  document.getElementById('gangRulesSelect').addEventListener('change', (ev) => {
+    gangState.rulesMode = ev.target.value === 'activeBn' ? 'activeBn' : 'bn2';
+    saveAndRender();
+  });
+
+  document.getElementById('gangBnSelect').addEventListener('change', (ev) => {
+    const bn = parseInt(ev.target.value, 10);
+    gangState.bitNodeN = Number.isFinite(bn) && bn >= 1 && bn <= 15 ? bn : 2;
+    saveAndRender();
+  });
 
   document.getElementById('fBody').addEventListener('click', (ev) => {
     const invBtn = ev.target.closest('button[data-role="invite"]');
@@ -782,11 +895,11 @@ function bindEvents() {
         if (unjoinedItems.length === 1) {
           const itemAug = augMap[unjoinedItems[0]];
           showToast(
-            `"${itemAug.name}" cannot be purchased from any currently joined faction. Available via: ${formatFactionsPlain(itemAug.factions)}.`,
+            `"${itemAug.name}" cannot be purchased from any currently joined faction. Available via: ${formatFactionsPlain(getEffectiveFactions(itemAug), itemAug)}.`,
             'warn'
           );
         } else if (unjoinedItems.length > 1) {
-          const neededFactions = [...new Set(unjoinedItems.flatMap((name) => augMap[name].factions))];
+          const neededFactions = [...new Set(unjoinedItems.flatMap((name) => getEffectiveFactions(augMap[name])))];
           showToast(
             `"${augName}" and ${unjoinedItems.length - 1} prerequisite(s) cannot be purchased from any joined faction. Available via: ${formatFactionsPlain(neededFactions)}.`,
             'warn'
@@ -951,9 +1064,34 @@ function scheduleCircadianRefresh() {
 }
 
 /**
+ * Populates static options for the Gang Faction and BitNode selectors.
+ */
+function initGangSelectors() {
+  const facSel = document.getElementById('gangFacSelect');
+  if (facSel && facSel.children.length <= 1) {
+    GANG_ELIGIBLE_FACTIONS.forEach((name) => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      facSel.appendChild(opt);
+    });
+  }
+  const bnSel = document.getElementById('gangBnSelect');
+  if (bnSel && bnSel.children.length === 0) {
+    for (let bn = 1; bn <= 15; bn++) {
+      const opt = document.createElement('option');
+      opt.value = String(bn);
+      opt.textContent = `BN${bn} (${Math.round(getBitNodeGangUniqueMult(bn, 0) * 100)}% unique)`;
+      bnSel.appendChild(opt);
+    }
+  }
+}
+
+/**
  * Bootstraps saved state, layout preferences, event delegation, and initial render.
  */
 function initApp() {
+  initGangSelectors();
   const allOpt = document.querySelector('#accF option[value="all"]');
   if (allOpt) allOpt.textContent = `All ${AUGS.length} Augmentations`;
   loadState();

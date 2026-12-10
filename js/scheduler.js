@@ -19,7 +19,8 @@
 function getInfo(aug, reqRepOverride) {
   const reqRep = reqRepOverride !== undefined ? reqRepOverride : getEffectiveRep(aug);
   const factionByName = Object.fromEntries(FACTIONS.map((f) => [f.name, f]));
-  const providers = aug.factions.map((name) => factionByName[name]).filter(Boolean);
+  const effectiveFactions = getEffectiveFactions(aug);
+  const providers = effectiveFactions.map((name) => factionByName[name]).filter(Boolean);
   const joinedProviders = providers.filter((f) => f.joined);
   const invitedProviders = providers.filter((f) => f.invited && !f.joined);
 
@@ -32,6 +33,11 @@ function getInfo(aug, reqRepOverride) {
     }
   }
 
+  const viaGang =
+    !!gangState.faction &&
+    effectiveFactions.includes(gangState.faction) &&
+    !aug.factions.includes(gangState.faction);
+
   return {
     avail: joinedProviders.length > 0,
     hasInvite: invitedProviders.length > 0,
@@ -39,7 +45,9 @@ function getInfo(aug, reqRepOverride) {
     best,
     maxR,
     ready: joinedProviders.length > 0 && maxR >= reqRep,
-    short: joinedProviders.length > 0 ? Math.max(0, reqRep - maxR) : reqRep
+    short: joinedProviders.length > 0 ? Math.max(0, reqRep - maxR) : reqRep,
+    effectiveFactions,
+    viaGang
   };
 }
 

@@ -62,6 +62,20 @@
             <button type="button" class="btn" id="clearInvitesBtn" title="Clear all pending faction invites">Clear Invites</button>
           </div>
         </div>
+        <div class="gang-bar" id="gangBar">
+          <div class="gang-bar-group">
+            <label class="gang-label" for="gangFacSelect">Gang Faction (BN2 / SF2):</label>
+            <select id="gangFacSelect" class="gang-select" title="Select active player-created Gang faction (automatically marks faction joined)">
+              <option value="">None (No Gang)</option>
+            </select>
+            <select id="gangRulesSelect" class="gang-select" title="Choose BitNode 2 full catalog or active BitNode GangUniqueAugs rules">
+              <option value="bn2">BitNode 2 Rules (All Unique + Red Pill)</option>
+              <option value="activeBn">Active BitNode Rules</option>
+            </select>
+            <select id="gangBnSelect" class="gang-select" title="BitNode used for GangUniqueAugs SFC32RNG filtering when Active BitNode Rules is selected"></select>
+          </div>
+          <div class="gang-bar-summary" id="gangSummary">No active Gang</div>
+        </div>
         <div class="fac-body-wrap" id="facBodyWrap">
           <div class="fac-grid" id="fBody"></div>
         </div>

@@ -43,6 +43,57 @@ let circadianState = {
 };
 
 /**
+ * BitNode 2 / Cross-BN Gang configuration.
+ * @type {{
+ *   faction: string,
+ *   rulesMode: 'bn2'|'activeBn',
+ *   bitNodeN: number,
+ *   sfLvl: number
+ * }}
+ */
+let gangState = {
+  faction: '',
+  rulesMode: 'bn2',
+  bitNodeN: 2,
+  sfLvl: 0
+};
+
+/**
+ * Returns the Set of canonical augmentation names unlocked by the currently active Gang.
+ * @returns {Set<string>} Gang-unlocked augmentation names.
+ */
+function getGangAugSet() {
+  return computeGangUnlockedAugs(
+    gangState.faction,
+    gangState.rulesMode,
+    gangState.bitNodeN,
+    gangState.sfLvl
+  );
+}
+
+/**
+ * Returns the effective list of factions offering an augmentation, accounting for
+ * active Gang unlocks (and Bitburner's exclusion of `NeuroFlux Governor` from Gang factions).
+ * @param {object} aug - Augmentation record from `AUGS`.
+ * @returns {string[]} Effective offering faction names.
+ */
+function getEffectiveFactions(aug) {
+  if (!aug) return [];
+  const gangFac = gangState.faction;
+  if (!gangFac || !GANG_ELIGIBLE_FACTIONS.includes(gangFac)) {
+    return aug.factions;
+  }
+  if (aug.name === 'NeuroFlux Governor') {
+    return aug.factions.filter((name) => name !== gangFac);
+  }
+  const gangAugs = getGangAugSet();
+  if (gangAugs.has(aug.name) && !aug.factions.includes(gangFac)) {
+    return [...aug.factions, gangFac];
+  }
+  return aug.factions;
+}
+
+/**
  * Resolves the active reference epoch timestamp (ms) for Unstable Circadian Modulator.
  * Falls back to `Date.now()` when a save or custom timestamp is unavailable.
  * @returns {number} Epoch timestamp in milliseconds.
@@ -227,7 +278,8 @@ function saveState() {
         want: [...want],
         owned: [...owned],
         specialOwned: [...specialOwned],
-        circadian: circadianState
+        circadian: circadianState,
+        gang: gangState
       })
     );
   } catch (err) {
@@ -320,6 +372,22 @@ function loadState() {
         lastAugReset: Number.isFinite(saved.circadian.lastAugReset) && saved.circadian.lastAugReset > 0 ? saved.circadian.lastAugReset : null,
         lastSave: Number.isFinite(saved.circadian.lastSave) && saved.circadian.lastSave > 0 ? saved.circadian.lastSave : null,
         customMs: Number.isFinite(saved.circadian.customMs) && saved.circadian.customMs > 0 ? saved.circadian.customMs : null
+      };
+    }
+
+    if (saved.gang && typeof saved.gang === 'object') {
+      const validFac =
+        typeof saved.gang.faction === 'string' && GANG_ELIGIBLE_FACTIONS.includes(saved.gang.faction)
+          ? saved.gang.faction
+          : '';
+      const validMode = saved.gang.rulesMode === 'activeBn' ? 'activeBn' : 'bn2';
+      const bn = Number(saved.gang.bitNodeN);
+      const sf = Number(saved.gang.sfLvl);
+      gangState = {
+        faction: validFac,
+        rulesMode: validMode,
+        bitNodeN: Number.isFinite(bn) && bn >= 1 && bn <= 15 ? Math.floor(bn) : 2,
+        sfLvl: Number.isFinite(sf) && sf >= 0 ? Math.floor(sf) : 0
       };
     }
 
