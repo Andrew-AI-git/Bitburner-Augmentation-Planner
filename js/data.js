@@ -900,4 +900,45 @@ const PREREQ_DEPENDENTS_MAP = (() => {
   return result;
 })();
 
+/**
+ * Non-special augmentations that cannot be purchased for duplicate Sleeves (`ns.sleeve`)
+ * because they grant zero Sleeve-usable multipliers (no skill, skill exp, rep, crime, or work
+ * multipliers—only hack speed/chance/money/grow, Hacknet, or player-only utilities).
+ * Matches `Sleeve.findPurchasableAugs()` in official Bitburner `Sleeve.ts`.
+ * @type {Set<string>}
+ */
+const SLEEVE_EXCLUDED_AUGS = new Set([
+  'CashRoot Starter Kit',
+  'Neuroreceptor Management Implant',
+  'Unstable Circadian Modulator',
+  'Synaptic Enhancement Implant',
+  'DataJack',
+  'Embedded Netburner Module Analyze Engine',
+  'Embedded Netburner Module Direct Memory Access Upgrade',
+  'Cranial Signal Processors - Gen IV',
+  'Hacknet Node CPU Architecture Neural-Upload',
+  'Hacknet Node Cache Architecture Neural-Upload',
+  'Hacknet Node NIC Architecture Neural-Upload',
+  'Hacknet Node Kernel Direct-Neural Interface',
+  'Hacknet Node Core Direct-Neural Interface',
+  'ECorp HVMind Implant'
+]);
+
+/**
+ * Canonical set of 83 augmentation names purchasable by duplicate Sleeves (`ns.sleeve`).
+ * @type {Set<string>}
+ */
+const SLEEVE_ELIGIBLE_SET = new Set(
+  ENUM_NON_SPECIAL_AUG_ORDER.filter((name) => !SLEEVE_EXCLUDED_AUGS.has(name) && !!augMap[name])
+);
+
+/**
+ * Checks whether an augmentation can be purchased and installed on a duplicate Sleeve.
+ * @param {object|string} augOrName - Augmentation record or canonical augmentation name.
+ * @returns {boolean} True if sleeve-eligible.
+ */
+function isSleeveEligibleAug(augOrName) {
+  const name = typeof augOrName === 'string' ? augOrName : augOrName?.name;
+  return !!name && SLEEVE_ELIGIBLE_SET.has(name);
+}
 

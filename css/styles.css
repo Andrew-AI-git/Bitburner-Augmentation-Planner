@@ -27,7 +27,7 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: clamp(12px, 1.3vw, 14px);
   width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .wrap {
@@ -37,6 +37,12 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.topbar-sentinel {
+  height: 1px;
+  margin-bottom: -1px;
+  pointer-events: none;
 }
 
 h1 {
@@ -78,6 +84,44 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  position: relative;
+  z-index: 500;
+}
+
+.topbar.is-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 500;
+  padding: 6px 10px;
+  gap: 6px;
+  border-color: rgba(88, 166, 255, 0.4);
+  box-shadow: 0 8px 24px rgba(1, 4, 9, 0.72);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.topbar.is-sticky .top-brand {
+  display: none;
+}
+
+.topbar.is-sticky .top-head {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.topbar.is-sticky .top-actions {
+  width: 100%;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.topbar.is-sticky .top-actions .btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.sticky-toggle-btn {
+  display: none;
 }
 
 .top-head {
@@ -86,6 +130,10 @@ h3 {
   gap: 10px;
   justify-content: space-between;
   align-items: center;
+}
+
+.top-brand {
+  min-width: 0;
 }
 
 .top-actions {
@@ -100,6 +148,69 @@ h3 {
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 8px;
   width: 100%;
+}
+
+.topbar.is-sticky .stats-grid {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.topbar.is-sticky .box {
+  padding: 4px 7px;
+}
+
+.topbar.is-sticky .box label {
+  font-size: 9px;
+  margin-bottom: 1px;
+}
+
+.topbar.is-sticky .box input,
+.topbar.is-sticky .val {
+  font-size: 12px;
+}
+
+.topbar.is-sticky .nfg-max-pill {
+  font-size: 9px;
+  padding: 0 4px;
+}
+
+.stat-sub {
+  margin-top: 1px;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-sub[hidden] {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .topbar.is-sticky .stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .topbar.is-sticky .sticky-toggle-btn {
+    display: inline-flex;
+  }
+
+  .topbar.is-sticky:not(.is-sticky-expanded) .box-secondary {
+    display: none;
+  }
+
+  .topbar.is-sticky:not(.is-sticky-expanded) .stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .topbar.is-sticky .top-actions .btn {
+    padding: 3px 6px;
+    font-size: 10.5px;
+  }
 }
 
 .box {
@@ -182,6 +293,11 @@ h3 {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.box input {
+  font-variant-numeric: tabular-nums;
 }
 
 /* --------------------------------------------------------------------------
@@ -1090,3 +1206,124 @@ input[type="checkbox"].buy-chk-autoprereq {
   gap: 8px;
   align-items: center;
 }
+
+/* --------------------------------------------------------------------------
+   Duplicate Sleeves Augmentation Planner Tab
+   -------------------------------------------------------------------------- */
+
+.sleeve-panel-bar {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sleeve-toolbar-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.sleeve-config-group,
+.sleeve-actions-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.sleeve-shock-label {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sleeve-shock-input {
+  width: 72px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sleeve-shock-input:focus {
+  border-color: var(--blue);
+  outline: none;
+}
+
+.sleeve-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.sleeve-metric {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 10px;
+  min-width: 0;
+}
+
+.sleeve-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 7px;
+}
+
+.sleeve-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sleeve-card:hover {
+  border-color: var(--blue);
+}
+
+.sleeve-card.is-active {
+  border-color: var(--accent);
+  background: rgba(63, 185, 80, 0.08);
+}
+
+.sleeve-card.is-shocked {
+  border-color: rgba(210, 153, 34, 0.55);
+}
+
+.sleeve-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.sleeve-card-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+

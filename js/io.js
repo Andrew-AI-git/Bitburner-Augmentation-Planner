@@ -90,6 +90,106 @@ function downloadNetscriptFile(code, stepCount) {
 }
 
 /**
+ * Generates Bitburner `buy-sleeve-augs.js` Netscript source code matching planned
+ * augmentations across configured duplicate Sleeves, using Bitburner v3 `ns.format.number`.
+ * @returns {{code: string, stepCount: number, sleeveCount: number}|null} Generated payload or null if empty.
+ */
+function generateBuySleeveAugsScript() {
+  const summary = computeAllSleevesSummary();
+  const sleevePlans = summary.perSleeve
+    .filter((entry) => entry.steps.length > 0)
+    .map((entry) => ({
+      sleeveIndex: entry.index,
+      augs: entry.steps.map((step) => step.aug.name)
+    }));
+
+  if (!sleevePlans.length) {
+    return null;
+  }
+
+  const totalStepCount = sleevePlans.reduce((acc, s) => acc + s.augs.length, 0);
+  const code = `/** @param {NS} ns */
+export async function main(ns) {
+  ns.disableLog("ALL");
+  if (!ns.sleeve || typeof ns.sleeve.purchaseSleeveAug !== "function") {
+    ns.tprint("ERROR: Sleeve API (BitNode 10 / Source-File 10) is not unlocked yet.");
+    return;
+  }
+  const numSleeves = ns.sleeve.getNumSleeves();
+  const plan = ${JSON.stringify(sleevePlans, null, 2)};
+  let bought = 0;
+  const skipped = [];
+
+  for (const entry of plan) {
+    const idx = entry.sleeveIndex;
+    if (idx >= numSleeves) {
+      skipped.push(\`Sleeve #\${idx}: not unlocked (only \${numSleeves} available)\`);
+      continue;
+    }
+    const stats = typeof ns.sleeve.getSleeve === "function"
+      ? ns.sleeve.getSleeve(idx)
+      : ns.sleeve.getSleeveStats(idx);
+    if (stats.shock > 0) {
+      skipped.push(\`Sleeve #\${idx}: shock is \${stats.shock.toFixed(1)}% (must be 0% to buy augs)\`);
+      continue;
+    }
+    for (const augName of entry.augs) {
+      try {
+        const installed = ns.sleeve.getSleeveAugmentations(idx);
+        if (installed.includes(augName)) {
+          ns.tprint(\`SKIP Sleeve #\${idx} (Already installed): \${augName}\`);
+          continue;
+        }
+        const purchasable = ns.sleeve.getSleevePurchasableAugs(idx);
+        const offer = purchasable.find((a) => a.name === augName);
+        if (!offer) {
+          skipped.push(\`Sleeve #\${idx} \${augName} (unavailable, missing rep, or unjoined faction)\`);
+          continue;
+        }
+        if (ns.getServerMoneyAvailable("home") < offer.cost) {
+          skipped.push(\`Sleeve #\${idx} \${augName} (need $\${ns.format.number(offer.cost)} cash)\`);
+          continue;
+        }
+        if (ns.sleeve.purchaseSleeveAug(idx, augName)) {
+          bought++;
+          ns.tprint(\`SUCCESS Sleeve #\${idx}: Purchased \${augName} for $\${ns.format.number(offer.cost)}\`);
+        } else {
+          skipped.push(\`Sleeve #\${idx} \${augName} (purchase returned false)\`);
+        }
+      } catch (err) {
+        skipped.push(\`Sleeve #\${idx} \${augName} (error: \${String(err)})\`);
+      }
+    }
+  }
+
+  ns.tprint(\`=== DONE: Purchased \${bought}/\${${totalStepCount}} planned sleeve augmentations ===\`);
+  if (skipped.length > 0) {
+    ns.tprint("Could not purchase:");
+    for (const s of skipped) ns.tprint(" - " + s);
+  }
+}`;
+
+  return { code, stepCount: totalStepCount, sleeveCount: sleevePlans.length };
+}
+
+/**
+ * Triggers a browser file download for `buy-sleeve-augs.js`.
+ * @param {string} code - Generated Netscript source code.
+ * @param {number} stepCount - Total sleeve augmentation steps in the script.
+ */
+function downloadSleeveNetscriptFile(code, stepCount) {
+  const blob = new Blob([code], { type: 'text/javascript' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'buy-sleeve-augs.js';
+  link.click();
+  URL.revokeObjectURL(url);
+
+  showToast(`Downloaded buy-sleeve-augs.js (${stepCount} planned sleeve buys).`, 'success');
+}
+
+/**
  * Generates and directly downloads a Bitburner Singularity `buy-augs.js` script
  * matching the current Optimal Buy Order schedule.
  */
@@ -240,13 +340,42 @@ async function loadSave(ev) {
       }
     }
 
+    let importedSleeveCount = 0;
+    if (Array.isArray(player.sleeves) && player.sleeves.length > 0) {
+      const prevSleeves = sleeveState.sleeves || [];
+      const importedSleeves = player.sleeves.slice(0, MAX_SLEEVES).map((rawSlv, idx) => {
+        const slvData = rawSlv?.data || rawSlv || {};
+        const ownedList = Array.isArray(slvData.augmentations)
+          ? slvData.augmentations.map((entry) => (typeof entry === 'string' ? entry : entry?.name)).filter(Boolean)
+          : [];
+        const prevWant = prevSleeves[idx]?.want ? [...prevSleeves[idx].want] : [];
+        return normalizeSleeveEntry({
+          shock: Number(slvData.shock) || 0,
+          sync: Number(slvData.sync) || 100,
+          owned: ownedList,
+          want: prevWant
+        });
+      });
+      importedSleeveCount = importedSleeves.length;
+      sleeveState = {
+        activeIndex: Math.min(sleeveState.activeIndex || 0, importedSleeves.length - 1),
+        sleeves: importedSleeves
+      };
+    } else {
+      sleeveState = {
+        activeIndex: 0,
+        sleeves: [createDefaultSleeve()]
+      };
+    }
+
     document.getElementById('nfgBaseIn').value = nfgLvl;
     saveAndRender();
 
     const specialNote = specialOwned.size ? ` (+${specialOwned.size} special)` : '';
     const gangNote = gangFacName ? ` | Gang: ${gangFacName}` : '';
+    const sleeveNote = importedSleeveCount > 0 ? ` | Sleeves: ${importedSleeveCount}` : '';
     showToast(
-      `Loaded BN${bitNodeN} save! Cash: ${fmtM(cash)} | Joined: ${joinedSet.size} | Invited: ${invitedCount} | Owned Augs: ${owned.size}${specialNote} | NFG Lvl: ${nfgLvl}${gangNote}`,
+      `Loaded BN${bitNodeN} save! Cash: ${fmtM(cash)} | Joined: ${joinedSet.size} | Invited: ${invitedCount} | Owned Augs: ${owned.size}${specialNote} | NFG Lvl: ${nfgLvl}${gangNote}${sleeveNote}`,
       'success'
     );
   } catch (err) {

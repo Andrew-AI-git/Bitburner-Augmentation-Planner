@@ -624,16 +624,71 @@ function renderOrd() {
     tbody.appendChild(tr);
   });
 
-  document.getElementById('cntStat').textContent = sched.length;
-  document.getElementById('ordCnt').textContent = sched.length;
-  document.getElementById('costStat').textContent = fmtM(runningTotal);
+  updateTopbarSummary(sched, runningTotal);
+  renderNfgTracker();
+}
 
-  const remaining = cash - runningTotal;
+/**
+ * Updates the topbar `PLANNED BUYS`, `TOTAL COST`, and `REMAINING CASH` readouts
+ * across both Player and configured Duplicate Sleeves plans.
+ * @param {Array<object>} [playerSched] - Optional precomputed Player buy schedule.
+ * @param {number} [playerTotalCost] - Optional precomputed Player schedule cost.
+ */
+function updateTopbarSummary(playerSched, playerTotalCost) {
+  let pCount = 0;
+  let pCost = 0;
+  if (Array.isArray(playerSched) && typeof playerTotalCost === 'number') {
+    pCount = playerSched.length;
+    pCost = playerTotalCost;
+  } else {
+    const res = computeScheduleForSet(want, getMult(), getNfgCnt(), getNfgBase());
+    pCount = res.schedule.length;
+    pCost = res.totalCost;
+  }
+
+  const slvSummary = computeAllSleevesSummary();
+  const sCount = slvSummary.totalCount;
+  const sCost = slvSummary.totalCost;
+
+  const slvTabCnt = document.getElementById('slvCnt');
+  if (slvTabCnt) slvTabCnt.textContent = sCount;
+  document.getElementById('ordCnt').textContent = pCount;
+
+  const cntEl = document.getElementById('cntStat');
+  const costEl = document.getElementById('costStat');
   const remEl = document.getElementById('remStat');
+  const cntSubEl = document.getElementById('cntSub');
+  const costSubEl = document.getElementById('costSub');
+  const remSubEl = document.getElementById('remSub');
+
+  const combinedCost = pCost + sCost;
+  const remaining = cash - combinedCost;
+
+  if (sCount > 0) {
+    cntEl.textContent = pCount > 0 ? `${pCount} + ${sCount} slv` : `${sCount} slv`;
+    if (cntSubEl) {
+      cntSubEl.textContent = `Pl: ${pCount} • Slv: ${sCount}`;
+      cntSubEl.hidden = false;
+    }
+    costEl.textContent = fmtM(combinedCost);
+    if (costSubEl) {
+      costSubEl.textContent = `Pl: ${fmtM(pCost)} • Slv: ${fmtM(sCost)}`;
+      costSubEl.hidden = false;
+    }
+    if (remSubEl) {
+      remSubEl.textContent = 'After Player + Sleeves';
+      remSubEl.hidden = false;
+    }
+  } else {
+    cntEl.textContent = pCount;
+    costEl.textContent = fmtM(pCost);
+    if (cntSubEl) cntSubEl.hidden = true;
+    if (costSubEl) costSubEl.hidden = true;
+    if (remSubEl) remSubEl.hidden = true;
+  }
+
   remEl.textContent = fmtM(remaining);
   remEl.style.color = remaining >= 0 ? 'var(--accent)' : 'var(--danger)';
-
-  renderNfgTracker();
 }
 
 /**
@@ -718,14 +773,342 @@ function renderNfgTracker() {
 }
 
 /**
- * Switches between the Augmentation Browser and Optimal Buy Order tabs.
- * @param {'aug'|'ord'} activeTab - Tab identifier.
+ * Switches between the Augmentation Browser, Optimal Buy Order, and Sleeves tabs.
+ * @param {'aug'|'ord'|'slv'} activeTab - Tab identifier.
  */
 function tab(activeTab) {
   document.getElementById('tAug').classList.toggle('active', activeTab === 'aug');
   document.getElementById('tOrd').classList.toggle('active', activeTab === 'ord');
+  const tSlv = document.getElementById('tSlv');
+  if (tSlv) tSlv.classList.toggle('active', activeTab === 'slv');
+
   document.getElementById('vAug').style.display = activeTab === 'aug' ? 'block' : 'none';
   document.getElementById('vOrd').style.display = activeTab === 'ord' ? 'block' : 'none';
+  const vSlv = document.getElementById('vSlv');
+  if (vSlv) vSlv.style.display = activeTab === 'slv' ? 'block' : 'none';
+}
+
+/** @type {string} Active Sleeves table sort column */
+let slvSortCol = 'price';
+
+/** @type {boolean} Active Sleeves table sort direction (true = ascending) */
+let slvSortAsc = true;
+
+/** @type {Array<object>} Most recent filtered Sleeves catalog list */
+let lastSlvFiltered = [];
+
+/**
+ * Updates active Sleeves table sort column or flips direction, then re-renders.
+ * @param {string} col - Sort key ('want'|'own'|'name'|'price'|'rep'|'stat'|'factions').
+ */
+function sortSleevesBy(col) {
+  if (slvSortCol === col) slvSortAsc = !slvSortAsc;
+  else {
+    slvSortCol = col;
+    slvSortAsc = true;
+  }
+  renderSleeves();
+}
+
+/**
+ * Bulk-selects or deselects all currently filtered sleeve-eligible augmentations on the active sleeve.
+ * @param {boolean} state - True to plan, false to clear.
+ */
+function bulkSelectSleeveFiltered(state) {
+  const slv = getActiveSleeve();
+  if (state) {
+    const newlyAdded = [];
+    lastSlvFiltered.forEach((aug) => {
+      if (slv.owned.has(aug.name) || !isSleeveEligibleAug(aug.name)) return;
+      if (!slv.want.has(aug.name)) {
+        slv.want.add(aug.name);
+        newlyAdded.push(aug.name);
+      }
+    });
+    saveAndRender();
+
+    const unjoinedAdded = newlyAdded.filter((name) => {
+      const aug = augMap[name];
+      return aug && !getInfo(aug).avail;
+    });
+    if (unjoinedAdded.length) {
+      const neededFactions = [...new Set(unjoinedAdded.flatMap((name) => getEffectiveFactions(augMap[name])))];
+      showToast(
+        `${unjoinedAdded.length} selected sleeve augmentation(s) have no joined faction (marked red). Available via: ${formatFactionsPlain(neededFactions)}.`,
+        'warn'
+      );
+    }
+    return;
+  }
+
+  lastSlvFiltered.forEach((aug) => slv.want.delete(aug.name));
+  saveAndRender();
+}
+
+/**
+ * Copies the active sleeve's planned augmentations to every other configured sleeve,
+ * skipping items already owned on each target sleeve.
+ */
+function copyActivePlanToAllSleeves() {
+  if (sleeveState.sleeves.length <= 1) {
+    showToast('Add more sleeves under "Unlocked Sleeves" to copy a plan across sleeves.', 'info');
+    return;
+  }
+  const source = getActiveSleeve();
+  const sourcePicks = [...source.want];
+  sleeveState.sleeves.forEach((target, idx) => {
+    if (idx === sleeveState.activeIndex) return;
+    target.want.clear();
+    sourcePicks.forEach((name) => {
+      if (!target.owned.has(name) && isSleeveEligibleAug(name)) {
+        target.want.add(name);
+      }
+    });
+  });
+  saveAndRender();
+  showToast(
+    `Copied Sleeve #${sleeveState.activeIndex}'s plan across all ${sleeveState.sleeves.length} sleeves.`,
+    'success'
+  );
+}
+
+/**
+ * Auto-fills affordable unowned sleeve-eligible augmentations meeting Joined Faction +
+ * Reputation requirements within remaining cash (after Player and other Sleeves plans).
+ * Sleeves do not require prerequisites in Bitburner, so each augmentation is evaluated independently.
+ */
+function autoFillActiveSleeve() {
+  if (cash <= 0) {
+    showToast('Please enter your Current Cash (or load a save file) before Auto-Filling a sleeve.', 'warn');
+    return;
+  }
+
+  const slv = getActiveSleeve();
+  const playerCost = computeScheduleForSet(want, getMult(), getNfgCnt(), getNfgBase()).totalCost;
+  const allSummary = computeAllSleevesSummary();
+  const otherSleevesCost = allSummary.totalCost - allSummary.perSleeve[sleeveState.activeIndex].totalCost;
+  const availableBudget = cash - playerCost - otherSleevesCost;
+
+  if (availableBudget <= 0) {
+    showToast('No remaining cash left after Player and other Sleeves selections.', 'warn');
+    return;
+  }
+
+  const candidates = AUGS.filter(
+    (aug) => isSleeveEligibleAug(aug) && !slv.owned.has(aug.name) && getInfo(aug).ready
+  ).sort((a, b) => getSleeveAugPrice(a) - getSleeveAugPrice(b) || a.name.localeCompare(b.name));
+
+  if (candidates.length === 0) {
+    showToast('No unowned sleeve augmentations currently meet Joined Faction + Reputation requirements.', 'warn');
+    return;
+  }
+
+  const origWant = new Set(slv.want);
+  const chosen = new Set();
+  let runningCost = 0;
+
+  for (const cand of candidates) {
+    const p = getSleeveAugPrice(cand);
+    if (runningCost + p <= availableBudget) {
+      chosen.add(cand.name);
+      runningCost += p;
+    }
+  }
+
+  slv.want = chosen;
+  if (slv.want.size === 0 && origWant.size > 0) {
+    slv.want = origWant;
+  }
+  const finalOrder = computeSleeveOrder(sleeveState.activeIndex);
+  saveAndRender();
+
+  if (finalOrder.steps.length === 0) {
+    showToast(`No eligible sleeve augmentations fit within remaining ${fmtM(availableBudget)}.`, 'warn');
+  } else {
+    showToast(
+      `Sleeve #${sleeveState.activeIndex} Auto-Fill selected ${finalOrder.steps.length} augmentations for ${fmtM(finalOrder.totalCost)}.`,
+      'success'
+    );
+  }
+}
+
+/**
+ * Renders the Duplicate Sleeves workspace: sleeve roster cards, summary strip, and
+ * flat-price Sleeve Augmentation table with Player Browser access/rep filtering parity.
+ */
+function renderSleeves() {
+  const tbody = document.getElementById('slvBody');
+  const rosterEl = document.getElementById('sleeveRoster');
+  if (!tbody || !rosterEl) return;
+
+  const activeSlv = getActiveSleeve();
+  const countSel = document.getElementById('sleeveCountSelect');
+  if (countSel) countSel.value = String(sleeveState.sleeves.length);
+  const shockIn = document.getElementById('slvShockIn');
+  if (shockIn) shockIn.value = String(Number(activeSlv.shock.toFixed(2)));
+
+  const summary = computeAllSleevesSummary();
+  const activeSummary = summary.perSleeve[sleeveState.activeIndex];
+  const playerCost = computeScheduleForSet(want, getMult(), getNfgCnt(), getNfgBase()).totalCost;
+  const remainingAll = cash - playerCost - summary.totalCost;
+
+  const selCostEl = document.getElementById('slvSelCost');
+  const selSubEl = document.getElementById('slvSelSub');
+  const allCostEl = document.getElementById('slvAllCost');
+  const allSubEl = document.getElementById('slvAllSub');
+  const remCashEl = document.getElementById('slvRemCash');
+  const remSubEl = document.getElementById('slvRemSub');
+
+  if (selCostEl) selCostEl.textContent = fmtM(activeSummary.totalCost);
+  if (selSubEl) {
+    const shockNote = activeSlv.shock > 0 ? ` • Shock ${activeSlv.shock.toFixed(1)}% (Blocked)` : ' • 0% Shock Ready';
+    selSubEl.textContent = `Sleeve #${sleeveState.activeIndex} • ${activeSummary.steps.length} planned${shockNote}`;
+  }
+  if (allCostEl) allCostEl.textContent = fmtM(summary.totalCost);
+  if (allSubEl) {
+    const sCount = sleeveState.sleeves.length;
+    allSubEl.textContent = `${summary.totalCount} planned across ${sCount} sleeve${sCount === 1 ? '' : 's'}`;
+  }
+  if (remCashEl) {
+    remCashEl.textContent = fmtM(remainingAll);
+    remCashEl.style.color = remainingAll >= 0 ? 'var(--accent)' : 'var(--danger)';
+  }
+  if (remSubEl) {
+    remSubEl.textContent = `Player ${fmtM(playerCost)} + Sleeves ${fmtM(summary.totalCost)}`;
+  }
+
+  // Render sleeve selector roster
+  rosterEl.innerHTML = '';
+  summary.perSleeve.forEach((entry) => {
+    const slv = sleeveState.sleeves[entry.index];
+    const isActive = entry.index === sleeveState.activeIndex;
+    const isShocked = slv.shock > 0;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `sleeve-card${isActive ? ' is-active' : ''}${isShocked ? ' is-shocked' : ''}`;
+    btn.dataset.role = 'select-sleeve';
+    btn.dataset.sleeveIndex = String(entry.index);
+    const shockBadge = isShocked
+      ? `<span class="badge b-warn" style="font-size:10px">Shock ${slv.shock.toFixed(0)}%</span>`
+      : `<span class="badge b-ok" style="font-size:10px">Ready</span>`;
+    btn.innerHTML = `
+      <div class="sleeve-card-head">
+        <span>Sleeve #${entry.index}</span>
+        ${shockBadge}
+      </div>
+      <div class="sleeve-card-meta">${slv.owned.size} owned • ${entry.steps.length} plan • ${fmtM(entry.totalCost)}</div>
+    `;
+    rosterEl.appendChild(btn);
+  });
+
+  // Render sleeve augmentation table for active sleeve
+  const query = (document.getElementById('slvSearch')?.value || '').toLowerCase();
+  const accessFilter = document.getElementById('slvAccF')?.value || 'avail';
+  const tagFilter = document.getElementById('slvTagF')?.value || 'ALL';
+  const hideOwned = !!document.getElementById('slvHideOwn')?.checked;
+
+  const list = AUGS.filter(isSleeveEligibleAug).map((aug) => {
+    const inf = getInfo(aug);
+    const own = activeSlv.owned.has(aug.name);
+    const w = activeSlv.want.has(aug.name) && !own;
+    const price = getSleeveAugPrice(aug);
+    const effRep = getEffectiveRep(aug);
+    return { ...aug, own, w, price, effRep, inf };
+  });
+
+  const filtered = list.filter((aug) => {
+    if (hideOwned && aug.own) return false;
+    if (accessFilter === 'avail' && !aug.inf.avail) return false;
+    if (accessFilter === 'ready' && !aug.inf.ready) return false;
+    if (accessFilter === 'invited' && !aug.inf.hasInvite) return false;
+    if (accessFilter === 'avail_or_invited' && !aug.inf.avail && !aug.inf.hasInvite) return false;
+    if (accessFilter === 'ready_or_invited' && !aug.inf.ready && !aug.inf.hasInvite) return false;
+    if (accessFilter === 'selected' && !aug.w) return false;
+    if (accessFilter === 'owned' && !aug.own) return false;
+    if (tagFilter === 'FACTION_EXCLUSIVE') {
+      if (aug.factions.length !== 1) return false;
+    } else if (tagFilter !== 'ALL' && aug.tag !== tagFilter) {
+      return false;
+    }
+    if (
+      query &&
+      !(aug.name + ' ' + getAugEffectsSearchText(aug) + ' ' + aug.inf.effectiveFactions.join(' '))
+        .toLowerCase()
+        .includes(query)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    let cmp = 0;
+    if (slvSortCol === 'want') cmp = (b.w ? 1 : 0) - (a.w ? 1 : 0);
+    else if (slvSortCol === 'own') cmp = (b.own ? 1 : 0) - (a.own ? 1 : 0);
+    else if (slvSortCol === 'name') cmp = a.name.localeCompare(b.name);
+    else if (slvSortCol === 'price') cmp = a.price - b.price;
+    else if (slvSortCol === 'rep') cmp = a.effRep - b.effRep;
+    else if (slvSortCol === 'stat') cmp = a.inf.short - b.inf.short;
+    else if (slvSortCol === 'factions') {
+      cmp =
+        a.inf.effectiveFactions.join(', ').localeCompare(b.inf.effectiveFactions.join(', ')) ||
+        a.name.localeCompare(b.name);
+    }
+    return slvSortAsc ? cmp : -cmp;
+  });
+  lastSlvFiltered = filtered;
+
+  tbody.innerHTML = '';
+
+  for (const aug of filtered) {
+    const safeName = escapeHtml(aug.name);
+    const isSelectedUnjoined = !aug.own && aug.w && !aug.inf.avail;
+    const buyChkClass = isSelectedUnjoined ? ' class="buy-chk-unjoined"' : '';
+    const buyChkTitle = isSelectedUnjoined
+      ? ` title="${escapeHtml(
+          `Not available through any currently joined faction. Available via: ${formatFactionsPlain(aug.inf.effectiveFactions, aug)}`
+        )}"`
+      : '';
+
+    const readyProviderLabel = aug.inf.best
+      ? aug.inf.viaGang && aug.inf.best.name === gangState.faction
+        ? `${escapeHtml(aug.inf.best.name)} [Gang]`
+        : escapeHtml(aug.inf.best.name)
+      : '';
+
+    const statusBadge = aug.own
+      ? '<span class="badge b-info">Owned</span>'
+      : !aug.inf.avail
+        ? aug.inf.hasInvite
+          ? '<span class="badge b-bad">Not Joined</span> <span class="badge b-info">Invited</span>'
+          : '<span class="badge b-bad">Not Joined</span>'
+        : !aug.inf.ready
+          ? `<span class="badge b-warn">Need ${fmtN(aug.inf.short)}</span>`
+          : activeSlv.shock > 0
+            ? `<span class="badge b-warn">Shock ${activeSlv.shock.toFixed(1)}% (${readyProviderLabel})</span>`
+            : `<span class="badge b-ok">Ready (${readyProviderLabel})</span>`;
+
+    const effectsText = getAugEffectsText(aug);
+    const effectsTooltip = getAugEffectsTooltip(aug);
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td data-label="Buy"><input type="checkbox" data-role="slv-want" data-aug-name="${safeName}"${buyChkClass}${buyChkTitle} ${aug.w ? 'checked' : ''} ${aug.own ? 'disabled' : ''}></td>
+      <td data-label="Owned"><input type="checkbox" data-role="slv-own" data-aug-name="${safeName}" ${aug.own ? 'checked' : ''}></td>
+      <td class="card-title">
+        <div style="font-weight:bold;color:${aug.w ? (isSelectedUnjoined ? 'var(--danger)' : 'var(--accent)') : 'var(--text)'}">${safeName}</div>
+        <span class="badge b-info" style="font-size:10px">${escapeHtml(aug.tag)}</span>
+      </td>
+      <td data-label="Flat Price" class="nowrap">${fmtM(aug.price)}</td>
+      <td data-label="Rep Req" class="nowrap">${fmtN(aug.effRep)}</td>
+      <td data-label="Sleeve Status">${statusBadge}</td>
+      <td data-label="Factions" class="col-factions">${formatFactionsHtml(aug.inf.effectiveFactions, aug)}</td>
+      <td data-label="Effects" class="col-effects${effectsTooltip ? ' has-lore' : ''}"${effectsTooltip ? ` title="${escapeHtml(effectsTooltip)}"` : ''}>${escapeHtml(effectsText)}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  updateTopbarSummary();
 }
 
 /**
@@ -736,6 +1119,43 @@ function saveAndRender() {
   renderFac();
   renderAug();
   renderOrd();
+  renderSleeves();
+}
+
+/**
+ * Pins the topbar in compact sticky mode once scrolled past the header sentinel,
+ * using hysteresis to prevent height-shrink oscillation around the scroll threshold.
+ */
+function initStickyTopbar() {
+  const topbar = document.getElementById('topbar');
+  const sentinel = document.getElementById('topbarSentinel');
+  const toggleBtn = document.getElementById('stickyToggleBtn');
+  if (!topbar || !sentinel) return;
+
+  const updateSticky = () => {
+    const y = typeof window.scrollY === 'number' ? window.scrollY : 0;
+    const isCurrentlySticky = topbar.classList.contains('is-sticky');
+    if (!isCurrentlySticky && y > 56) {
+      topbar.classList.add('is-sticky');
+    } else if (isCurrentlySticky && y < 16) {
+      topbar.classList.remove('is-sticky');
+    }
+  };
+
+  if (typeof IntersectionObserver === 'function') {
+    const observer = new IntersectionObserver(updateSticky, { threshold: [0, 1] });
+    observer.observe(sentinel);
+  }
+  window.addEventListener('scroll', updateSticky, { passive: true });
+  updateSticky();
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      const expanded = topbar.classList.toggle('is-sticky-expanded');
+      toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      toggleBtn.innerHTML = expanded ? '&#9652; Less' : '&#9662; More';
+    });
+  }
 }
 
 /**
@@ -835,9 +1255,89 @@ function bindEvents() {
   // Tabs & layout switcher
   document.getElementById('tAug').addEventListener('click', () => tab('aug'));
   document.getElementById('tOrd').addEventListener('click', () => tab('ord'));
+  const tSlv = document.getElementById('tSlv');
+  if (tSlv) tSlv.addEventListener('click', () => tab('slv'));
   document.getElementById('vAutoBtn').addEventListener('click', () => setViewMode('auto'));
   document.getElementById('vTableBtn').addEventListener('click', () => setViewMode('table'));
   document.getElementById('vCardBtn').addEventListener('click', () => setViewMode('card'));
+
+  // Sleeves workspace controls & delegated table listeners
+  document.getElementById('sleeveCountSelect')?.addEventListener('change', (ev) => {
+    setSleeveCount(ev.target.value);
+    saveAndRender();
+  });
+  document.getElementById('slvShockIn')?.addEventListener('change', (ev) => {
+    const slv = getActiveSleeve();
+    const val = parseFloat(ev.target.value);
+    slv.shock = Number.isFinite(val) ? Math.max(0, Math.min(100, val)) : 0;
+    saveAndRender();
+  });
+  document.getElementById('slvAutoFillBtn')?.addEventListener('click', autoFillActiveSleeve);
+  document.getElementById('slvCopyAllBtn')?.addEventListener('click', copyActivePlanToAllSleeves);
+  document.getElementById('slvClearBtn')?.addEventListener('click', () => {
+    getActiveSleeve().want.clear();
+    saveAndRender();
+  });
+  document.getElementById('slvClearAllBtn')?.addEventListener('click', () => {
+    sleeveState.sleeves.forEach((s) => s.want.clear());
+    saveAndRender();
+  });
+  document.getElementById('exportSleeveBtn')?.addEventListener('click', () => openExportModal('sleeve'));
+  document.getElementById('sleeveRoster')?.addEventListener('click', (ev) => {
+    const card = ev.target.closest('button[data-role="select-sleeve"]');
+    if (!card) return;
+    const idx = parseInt(card.dataset.sleeveIndex, 10);
+    if (!Number.isNaN(idx) && sleeveState.sleeves[idx]) {
+      sleeveState.activeIndex = idx;
+      saveState();
+      renderSleeves();
+    }
+  });
+  document.getElementById('slvSearch')?.addEventListener('input', renderSleeves);
+  document.getElementById('slvAccF')?.addEventListener('change', renderSleeves);
+  document.getElementById('slvTagF')?.addEventListener('change', renderSleeves);
+  document.getElementById('slvHideOwn')?.addEventListener('change', renderSleeves);
+  document.getElementById('slvSelectFilteredBtn')?.addEventListener('click', () => bulkSelectSleeveFiltered(true));
+  document.getElementById('slvDeselectFilteredBtn')?.addEventListener('click', () => bulkSelectSleeveFiltered(false));
+  document.getElementById('slvTableHead')?.addEventListener('click', (ev) => {
+    const th = ev.target.closest('th[data-slv-sort]');
+    if (th) sortSleevesBy(th.dataset.slvSort);
+  });
+  document.getElementById('slvBody')?.addEventListener('change', (ev) => {
+    const target = ev.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    const augName = target.dataset.augName;
+    if (!augName) return;
+    const slv = getActiveSleeve();
+
+    if (target.dataset.role === 'slv-want') {
+      if (target.checked) {
+        if (isSleeveEligibleAug(augName) && !slv.owned.has(augName)) {
+          slv.want.add(augName);
+        }
+        saveAndRender();
+
+        const aug = augMap[augName];
+        if (aug && !getInfo(aug).avail) {
+          showToast(
+            `"${aug.name}" cannot be purchased for a sleeve from any currently joined faction. Available via: ${formatFactionsPlain(getEffectiveFactions(aug), aug)}.`,
+            'warn'
+          );
+        }
+        return;
+      }
+      slv.want.delete(augName);
+      saveAndRender();
+    } else if (target.dataset.role === 'slv-own') {
+      if (target.checked) {
+        slv.owned.add(augName);
+        slv.want.delete(augName);
+      } else {
+        slv.owned.delete(augName);
+      }
+      saveAndRender();
+    }
+  });
 
   // Augmentation Browser filters & bulk actions
   document.getElementById('aSearch').addEventListener('input', renderAug);
@@ -933,6 +1433,9 @@ function bindEvents() {
   window.addEventListener('resize', applyResponsiveLayout);
 }
 
+/** @type {'player'|'sleeve'} Active export modal target script */
+let currentExportTarget = 'player';
+
 /** @type {number} Number of planned steps currently loaded into the Export modal */
 let currentExportStepCount = 0;
 
@@ -940,26 +1443,47 @@ let currentExportStepCount = 0;
 let copyFeedbackTimerId = null;
 
 /**
- * Generates live `buy-augs.js` Netscript code for the current Buy Order and
- * opens the Export modal with Copy and Download controls.
+ * Generates live `buy-augs.js` or `buy-sleeve-augs.js` Netscript code and opens
+ * the Export modal with Copy and Download controls.
+ * @param {'player'|'sleeve'} [target='player'] - Target script mode.
  */
-function openExportModal() {
-  const result = generateBuyAugsScript();
+function openExportModal(target = 'player') {
+  const mode = target === 'sleeve' ? 'sleeve' : 'player';
+  const result = mode === 'sleeve' ? generateBuySleeveAugsScript() : generateBuyAugsScript();
   if (!result) {
-    showToast('Select at least one augmentation (or NFG levels) first.', 'warn');
+    showToast(
+      mode === 'sleeve'
+        ? 'Select at least one augmentation for a Sleeve first.'
+        : 'Select at least one augmentation (or NFG levels) first.',
+      'warn'
+    );
     return;
   }
 
+  currentExportTarget = mode;
   currentExportStepCount = result.stepCount;
+  const filename = mode === 'sleeve' ? 'buy-sleeve-augs.js' : 'buy-augs.js';
   const modal = document.getElementById('exportModal');
+  const titleEl = document.getElementById('exportModalTitle');
   const textarea = document.getElementById('exportScriptArea');
   const stepInfo = document.getElementById('exportStepInfo');
   const copyBtn = document.getElementById('copyScriptBtn');
+  const dlBtn = document.getElementById('downloadScriptBtn');
 
+  if (titleEl) {
+    titleEl.innerHTML =
+      mode === 'sleeve'
+        ? 'Export Bitburner Sleeve Script (<code>buy-sleeve-augs.js</code>)'
+        : 'Export Bitburner Singularity Script (<code>buy-augs.js</code>)';
+  }
+  if (dlBtn) dlBtn.innerHTML = `&#11015; Download ${filename}`;
   if (textarea) textarea.value = result.code;
   if (stepInfo) {
     const lineCount = result.code.split('\n').length;
-    stepInfo.textContent = `${result.stepCount} planned step${result.stepCount === 1 ? '' : 's'} • ${lineCount} lines`;
+    stepInfo.textContent =
+      mode === 'sleeve'
+        ? `${result.stepCount} planned sleeve buy${result.stepCount === 1 ? '' : 's'} across ${result.sleeveCount} sleeve${result.sleeveCount === 1 ? '' : 's'} • ${lineCount} lines`
+        : `${result.stepCount} planned step${result.stepCount === 1 ? '' : 's'} • ${lineCount} lines`;
   }
   if (copyBtn) copyBtn.innerHTML = '&#128203; Copy to Clipboard';
   if (modal) modal.hidden = false;
@@ -971,13 +1495,13 @@ function openExportModal() {
 }
 
 /**
- * Closes the Export `buy-augs.js` modal and returns focus to `#exportBtn`.
+ * Closes the Export modal and returns focus to the triggering export button.
  */
 function closeExportModal() {
   const modal = document.getElementById('exportModal');
   if (modal) modal.hidden = true;
-  const exportBtn = document.getElementById('exportBtn');
-  if (exportBtn && typeof exportBtn.focus === 'function') exportBtn.focus();
+  const returnBtn = document.getElementById(currentExportTarget === 'sleeve' ? 'exportSleeveBtn' : 'exportBtn');
+  if (returnBtn && typeof returnBtn.focus === 'function') returnBtn.focus();
 }
 
 /**
@@ -991,7 +1515,7 @@ function selectAllExportScript() {
 }
 
 /**
- * Copies the generated `buy-augs.js` code to the system clipboard using the async
+ * Copies the generated Netscript code to the system clipboard using the async
  * Clipboard API with a graceful selection + `execCommand` fallback for restricted contexts.
  * @returns {Promise<void>}
  */
@@ -1031,19 +1555,24 @@ async function handleCopyExportScript() {
         copyFeedbackTimerId = null;
       }, 1800);
     }
-    showToast(`Copied buy-augs.js (${currentExportStepCount} planned steps) to clipboard.`, 'success');
+    const filename = currentExportTarget === 'sleeve' ? 'buy-sleeve-augs.js' : 'buy-augs.js';
+    showToast(`Copied ${filename} (${currentExportStepCount} planned steps) to clipboard.`, 'success');
   } else {
     showToast('Clipboard access blocked — script selected below, press Ctrl+C / Cmd+C to copy.', 'warn');
   }
 }
 
 /**
- * Downloads the currently previewed `buy-augs.js` script as a `.js` file.
+ * Downloads the currently previewed Netscript file (`buy-augs.js` or `buy-sleeve-augs.js`).
  */
 function handleDownloadExportScript() {
   const textarea = document.getElementById('exportScriptArea');
   if (!textarea || !textarea.value) return;
-  downloadNetscriptFile(textarea.value, currentExportStepCount);
+  if (currentExportTarget === 'sleeve') {
+    downloadSleeveNetscriptFile(textarea.value, currentExportStepCount);
+  } else {
+    downloadNetscriptFile(textarea.value, currentExportStepCount);
+  }
 }
 
 /** @type {number|null} Active timeout handle for hourly circadian bonus rollover */
@@ -1088,19 +1617,39 @@ function initGangSelectors() {
 }
 
 /**
+ * Populates static options for the Duplicate Sleeve count selector (1–8 sleeves).
+ */
+function initSleeveSelectors() {
+  const sel = document.getElementById('sleeveCountSelect');
+  if (sel && sel.children.length === 0) {
+    for (let n = 1; n <= MAX_SLEEVES; n++) {
+      const opt = document.createElement('option');
+      opt.value = String(n);
+      opt.textContent = `${n} Sleeve${n === 1 ? '' : 's'} (#0${n > 1 ? `–#${n - 1}` : ''})`;
+      sel.appendChild(opt);
+    }
+  }
+}
+
+/**
  * Bootstraps saved state, layout preferences, event delegation, and initial render.
  */
 function initApp() {
   initGangSelectors();
+  initSleeveSelectors();
   const allOpt = document.querySelector('#accF option[value="all"]');
   if (allOpt) allOpt.textContent = `All ${AUGS.length} Augmentations`;
+  const slvAllOpt = document.querySelector('#slvAccF option[value="all"]');
+  if (slvAllOpt) slvAllOpt.textContent = `All ${SLEEVE_ELIGIBLE_SET.size} Sleeve Augmentations`;
   loadState();
   updateFacCollapseUI();
   applyResponsiveLayout();
+  initStickyTopbar();
   bindEvents();
   renderFac();
   renderAug();
   renderOrd();
+  renderSleeves();
   scheduleCircadianRefresh();
 }
 

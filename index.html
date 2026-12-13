@@ -13,9 +13,10 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="topbar">
+    <div id="topbarSentinel" class="topbar-sentinel" aria-hidden="true"></div>
+    <div class="topbar" id="topbar">
       <div class="top-head">
-        <div>
+        <div class="top-brand">
           <h1>// BITBURNER v3.0.1 AUGMENTATION PLANNER</h1>
           <div class="subtitle">Adaptive Table/Card layout &bull; Auto-saved &bull; Highest-Rep Auto-Fill &bull; Netscript exporter</div>
         </div>
@@ -25,25 +26,26 @@
           <button type="button" class="btn btn-blue" id="autoFillBtn" title="Maximizes affordable augmentations while prioritizing highest reputation requirements">&#9889; Auto-Fill (High Rep)</button>
           <button type="button" class="btn btn-ok" id="exportBtn">&#128220; Export buy-augs.js</button>
           <button type="button" class="btn" id="resetBtn">Reset</button>
+          <button type="button" class="btn sticky-toggle-btn" id="stickyToggleBtn" aria-expanded="false" title="Show or hide full multiplier controls">&#9662; More</button>
         </div>
       </div>
 
       <div class="stats-grid">
-        <div class="box"><label for="cashIn">CURRENT CASH</label><input id="cashIn" value="$0"></div>
-        <div class="box"><label for="multIn">MULTIPLIER (1.9)</label><input id="multIn" type="number" value="1.9" step="0.01"></div>
-        <div class="box"><label for="bnRepIn">BN REP MULT</label><input id="bnRepIn" type="number" value="1" min="0.01" step="0.01"></div>
-        <div class="box"><label for="bnCostIn">BN COST MULT</label><input id="bnCostIn" type="number" value="1" min="0.01" step="0.01"></div>
-        <div class="box">
+        <div class="box box-primary"><label for="cashIn">CURRENT CASH</label><input id="cashIn" value="$0"></div>
+        <div class="box box-secondary"><label for="multIn">MULTIPLIER (1.9)</label><input id="multIn" type="number" value="1.9" step="0.01"></div>
+        <div class="box box-secondary"><label for="bnRepIn">BN REP MULT</label><input id="bnRepIn" type="number" value="1" min="0.01" step="0.01"></div>
+        <div class="box box-secondary"><label for="bnCostIn">BN COST MULT</label><input id="bnCostIn" type="number" value="1" min="0.01" step="0.01"></div>
+        <div class="box box-secondary">
           <div class="box-label-row">
             <label for="nfgIn">NFG ADD LEVELS (+)</label>
             <button type="button" class="nfg-max-pill" id="nfgMaxPill" title="Click to set NFG ADD LEVELS to maximum buyable">Max: +0</button>
           </div>
           <input id="nfgIn" type="number" value="0" min="0" max="500">
         </div>
-        <div class="box"><label for="nfgBaseIn">NFG CURRENT LVL</label><input id="nfgBaseIn" type="number" value="0" min="0"></div>
-        <div class="box"><label>PLANNED BUYS</label><div class="val" id="cntStat">0</div></div>
-        <div class="box"><label>TOTAL COST</label><div class="val" id="costStat">$0</div></div>
-        <div class="box"><label>REMAINING CASH</label><div class="val" id="remStat">$0</div></div>
+        <div class="box box-secondary"><label for="nfgBaseIn">NFG CURRENT LVL</label><input id="nfgBaseIn" type="number" value="0" min="0"></div>
+        <div class="box box-primary"><label>PLANNED BUYS</label><div class="val" id="cntStat">0</div><div class="stat-sub" id="cntSub" hidden></div></div>
+        <div class="box box-primary"><label>TOTAL COST</label><div class="val" id="costStat">$0</div><div class="stat-sub" id="costSub" hidden></div></div>
+        <div class="box box-primary"><label>REMAINING CASH</label><div class="val" id="remStat">$0</div><div class="stat-sub" id="remSub" hidden></div></div>
       </div>
     </div>
 
@@ -87,6 +89,7 @@
           <div class="tab-group">
             <div class="tab active" id="tAug">2. Browser (<span id="availCnt">0</span> Avail)</div>
             <div class="tab" id="tOrd">3. Optimal Buy Order (<span id="ordCnt">0</span>)</div>
+            <div class="tab" id="tSlv">4. Sleeves (<span id="slvCnt">0</span>)</div>
           </div>
           <div class="tab-group">
             <span class="layout-label">Layout:</span>
@@ -204,6 +207,98 @@
                 </tr>
               </thead>
               <tbody id="oBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="vSlv" style="display:none">
+          <div class="ord-note">
+            Sleeve augmentations install immediately at exact flat base cost (no <code>1.9^N</code> scaling, no <b>BN Cost Mult</b>, and no prerequisite requirements). Only augmentations providing stats usable by Sleeves are available; faction &amp; reputation requirements follow your Player's <b>Joined Factions</b> (including active Gang unlocks), and each Sleeve must reach <b>0% Shock</b> before purchases succeed.
+          </div>
+
+          <div class="sleeve-panel-bar">
+            <div class="sleeve-toolbar-top">
+              <div class="sleeve-config-group">
+                <label class="gang-label" for="sleeveCountSelect">Unlocked Sleeves:</label>
+                <select id="sleeveCountSelect" class="gang-select" title="Number of configured duplicate Sleeves (1–8)"></select>
+                <label class="sleeve-shock-label" for="slvShockIn">Active Sleeve Shock %:</label>
+                <input id="slvShockIn" class="sleeve-shock-input" type="number" min="0" max="100" step="0.1" value="0" title="Set shock level for the selected sleeve (must be 0% to buy augs)">
+              </div>
+              <div class="sleeve-actions-group">
+                <button type="button" class="btn btn-blue" id="slvAutoFillBtn" title="Selects affordable unowned augmentations meeting faction &amp; rep requirements within remaining cash">&#9889; Auto-Fill Sleeve</button>
+                <button type="button" class="btn" id="slvCopyAllBtn" title="Copies the active sleeve's planned picks to all other configured sleeves">Copy Plan to All</button>
+                <button type="button" class="btn" id="slvClearBtn">Clear Sleeve</button>
+                <button type="button" class="btn" id="slvClearAllBtn">Clear All</button>
+                <button type="button" class="btn btn-ok" id="exportSleeveBtn">&#128220; Export buy-sleeve-augs.js</button>
+              </div>
+            </div>
+
+            <div class="sleeve-summary-strip">
+              <div class="sleeve-metric">
+                <span class="nfg-metric-label">ACTIVE SLEEVE PLAN</span>
+                <div class="nfg-metric-val" id="slvSelCost">$0</div>
+                <div class="nfg-metric-sub" id="slvSelSub">Sleeve #0 • 0 planned</div>
+              </div>
+              <div class="sleeve-metric">
+                <span class="nfg-metric-label">ALL SLEEVES TOTAL</span>
+                <div class="nfg-metric-val" id="slvAllCost">$0</div>
+                <div class="nfg-metric-sub" id="slvAllSub">0 planned across 1 sleeve</div>
+              </div>
+              <div class="sleeve-metric">
+                <span class="nfg-metric-label">REMAINING AFTER PLAYER + SLEEVES</span>
+                <div class="nfg-metric-val" id="slvRemCash">$0</div>
+                <div class="nfg-metric-sub" id="slvRemSub">Cash headroom check</div>
+              </div>
+            </div>
+
+            <div class="sleeve-roster" id="sleeveRoster"></div>
+          </div>
+
+          <div class="ctrl">
+            <input id="slvSearch" type="text" placeholder="Search name, effect, faction...">
+            <select id="slvAccF">
+              <option value="avail">Joined Factions Only</option>
+              <option value="ready">Joined + Enough Rep</option>
+              <option value="invited">Pending Invites Only</option>
+              <option value="avail_or_invited">Joined + Pending Invites</option>
+              <option value="ready_or_invited">Joined (Enough Rep) + Pending Invites</option>
+              <option value="selected">Planned on Active Sleeve</option>
+              <option value="owned">Owned on Active Sleeve</option>
+              <option value="all">All 83 Sleeve Augmentations</option>
+            </select>
+            <select id="slvTagF">
+              <option value="ALL">All Categories</option>
+              <option value="FACTION_EXCLUSIVE">Faction Exclusive (1 Faction)</option>
+              <option value="Hacking">Hacking</option>
+              <option value="Combat">Combat</option>
+              <option value="Charisma/Rep">Charisma/Rep</option>
+              <option value="Crime">Crime</option>
+              <option value="All-Around">All-Around</option>
+            </select>
+          </div>
+          <div class="ctrl">
+            <label class="hide-owned-label">
+              <input type="checkbox" id="slvHideOwn" checked> Hide Owned on Active Sleeve
+            </label>
+            <button type="button" class="btn" id="slvSelectFilteredBtn">Select All Filtered</button>
+            <button type="button" class="btn" id="slvDeselectFilteredBtn">Deselect Filtered</button>
+          </div>
+
+          <div class="scroll-box" id="slvScrollBox">
+            <table class="resp-table">
+              <thead id="slvTableHead">
+                <tr>
+                  <th style="width:42px" data-slv-sort="want">Buy</th>
+                  <th style="width:42px" data-slv-sort="own">Own</th>
+                  <th data-slv-sort="name">Augmentation &#8597;</th>
+                  <th data-slv-sort="price">Flat Price &#8597;</th>
+                  <th data-slv-sort="rep">Rep Req &#8597;</th>
+                  <th data-slv-sort="stat">Sleeve Status &#8597;</th>
+                  <th data-slv-sort="factions">Factions &#8597;</th>
+                  <th>Effects</th>
+                </tr>
+              </thead>
+              <tbody id="slvBody"></tbody>
             </table>
           </div>
         </div>

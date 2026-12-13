@@ -58,6 +58,174 @@ let gangState = {
   sfLvl: 0
 };
 
+/** @type {number} Maximum duplicate sleeves supported in Bitburner */
+const MAX_SLEEVES = 8;
+
+/**
+ * Creates a default Sleeve record.
+ * @param {object} [overrides={}] - Optional initial values.
+ * @returns {{shock: number, sync: number, owned: Set<string>, want: Set<string>}}
+ */
+function createDefaultSleeve(overrides = {}) {
+  return {
+    shock: 0,
+    sync: 100,
+    owned: new Set(),
+    want: new Set(),
+    ...overrides
+  };
+}
+
+/**
+ * Normalizes a persisted or imported sleeve object into canonical state shape.
+ * @param {object} raw - Raw sleeve payload.
+ * @returns {{shock: number, sync: number, owned: Set<string>, want: Set<string>}}
+ */
+function normalizeSleeveEntry(raw) {
+  const shockVal = Number(raw?.shock);
+  const syncVal = Number(raw?.sync);
+  const ownedSet = new Set();
+  const wantSet = new Set();
+
+  if (Array.isArray(raw?.owned) || raw?.owned instanceof Set) {
+    for (const rawName of raw.owned) {
+      const canon = resolveAugName(rawName);
+      if (canon && isSleeveEligibleAug(canon)) ownedSet.add(canon);
+    }
+  }
+  if (Array.isArray(raw?.want) || raw?.want instanceof Set) {
+    for (const rawName of raw.want) {
+      const canon = resolveAugName(rawName);
+      if (canon && isSleeveEligibleAug(canon) && !ownedSet.has(canon)) {
+        wantSet.add(canon);
+      }
+    }
+  }
+
+  return createDefaultSleeve({
+    shock: Number.isFinite(shockVal) ? Math.max(0, Math.min(100, shockVal)) : 0,
+    sync: Number.isFinite(syncVal) ? Math.max(1, Math.min(100, syncVal)) : 100,
+    owned: ownedSet,
+    want: wantSet
+  });
+}
+
+/**
+ * Duplicate Sleeve planning state (`0..7` sleeves).
+ * @type {{
+ *   activeIndex: number,
+ *   sleeves: Array<{shock: number, sync: number, owned: Set<string>, want: Set<string>}>
+ * }}
+ */
+let sleeveState = {
+  activeIndex: 0,
+  sleeves: [createDefaultSleeve()]
+};
+
+/**
+ * Resizes the configured sleeve roster between 1 and `MAX_SLEEVES` while preserving existing plans.
+ * @param {number} targetCount - Desired sleeve count.
+ */
+function setSleeveCount(targetCount) {
+  const clamped = Math.max(1, Math.min(MAX_SLEEVES, Math.floor(Number(targetCount) || 1)));
+  while (sleeveState.sleeves.length < clamped) {
+    sleeveState.sleeves.push(createDefaultSleeve());
+  }
+  if (sleeveState.sleeves.length > clamped) {
+    sleeveState.sleeves.length = clamped;
+  }
+  if (sleeveState.activeIndex >= clamped) {
+    sleeveState.activeIndex = clamped - 1;
+  }
+}
+
+/**
+ * Returns the currently selected sleeve record in `sleeveState`.
+ * @returns {{shock: number, sync: number, owned: Set<string>, want: Set<string>}}
+ */
+function getActiveSleeve() {
+  if (!sleeveState.sleeves.length) {
+    sleeveState.sleeves.push(createDefaultSleeve());
+    sleeveState.activeIndex = 0;
+  }
+  const idx = Math.max(0, Math.min(sleeveState.sleeves.length - 1, sleeveState.activeIndex));
+  sleeveState.activeIndex = idx;
+  return sleeveState.sleeves[idx];
+}
+
+/**
+ * Computes the flat price of an augmentation for a duplicate Sleeve
+ * (`aug.baseCost`, with no `1.9^N` scaling and no BitNode money cost multiplier).
+ * @param {object} aug - Augmentation record from `AUGS`.
+ * @returns {number} Flat sleeve purchase price.
+ */
+function getSleeveAugPrice(aug) {
+  return aug ? aug.price : 0;
+}
+
+/**
+ * Computes ordered purchase steps and total flat cost for one sleeve's planned augmentations.
+ * In Bitburner, Sleeves do not require prerequisites, so only explicitly planned items are
+ * included and sorted ascending by flat price so more finish first if cash runs low mid-script.
+ * @param {number} sleeveIdx - Zero-based sleeve index.
+ * @returns {{steps: Array<{aug: object, price: number, reason: 'Selected'}>, totalCost: number}}
+ */
+function computeSleeveOrder(sleeveIdx) {
+  const slv = sleeveState.sleeves[sleeveIdx];
+  if (!slv) return { steps: [], totalCost: 0 };
+
+  const names = [];
+  slv.want.forEach((name) => {
+    const aug = augMap[name];
+    if (aug && isSleeveEligibleAug(name) && !slv.owned.has(name)) {
+      names.push(name);
+    }
+  });
+
+  names.sort((a, b) => {
+    const pa = getSleeveAugPrice(augMap[a]);
+    const pb = getSleeveAugPrice(augMap[b]);
+    return pa - pb || a.localeCompare(b);
+  });
+
+  const steps = [];
+  let totalCost = 0;
+  for (const name of names) {
+    const aug = augMap[name];
+    const price = getSleeveAugPrice(aug);
+    totalCost += price;
+    steps.push({ aug, price, reason: 'Selected' });
+  }
+
+  return { steps, totalCost };
+}
+
+/**
+ * Computes planned step counts and costs across all configured sleeves.
+ * @returns {{
+ *   totalCount: number,
+ *   totalCost: number,
+ *   readyCost: number,
+ *   blockedCost: number,
+ *   perSleeve: Array<{index: number, shock: number, steps: Array<object>, totalCost: number}>
+ * }}
+ */
+function computeAllSleevesSummary() {
+  let totalCount = 0;
+  let totalCost = 0;
+  let readyCost = 0;
+  let blockedCost = 0;
+  const perSleeve = sleeveState.sleeves.map((slv, index) => {
+    const { steps, totalCost: cost } = computeSleeveOrder(index);
+    totalCount += steps.length;
+    totalCost += cost;
+    if (slv.shock > 0) blockedCost += cost;
+    else readyCost += cost;
+    return { index, shock: slv.shock, steps, totalCost: cost };
+  });
+  return { totalCount, totalCost, readyCost, blockedCost, perSleeve };
+}
+
 /**
  * Returns the Set of canonical augmentation names unlocked by the currently active Gang.
  * @returns {Set<string>} Gang-unlocked augmentation names.
@@ -279,7 +447,16 @@ function saveState() {
         owned: [...owned],
         specialOwned: [...specialOwned],
         circadian: circadianState,
-        gang: gangState
+        gang: gangState,
+        sleeves: {
+          activeIndex: sleeveState.activeIndex,
+          sleeves: sleeveState.sleeves.map((slv) => ({
+            shock: slv.shock,
+            sync: slv.sync,
+            owned: [...slv.owned],
+            want: [...slv.want]
+          }))
+        }
       })
     );
   } catch (err) {
@@ -388,6 +565,15 @@ function loadState() {
         rulesMode: validMode,
         bitNodeN: Number.isFinite(bn) && bn >= 1 && bn <= 15 ? Math.floor(bn) : 2,
         sfLvl: Number.isFinite(sf) && sf >= 0 ? Math.floor(sf) : 0
+      };
+    }
+
+    if (saved.sleeves && typeof saved.sleeves === 'object' && Array.isArray(saved.sleeves.sleeves) && saved.sleeves.sleeves.length > 0) {
+      const normalized = saved.sleeves.sleeves.slice(0, MAX_SLEEVES).map(normalizeSleeveEntry);
+      const act = Number(saved.sleeves.activeIndex);
+      sleeveState = {
+        activeIndex: Number.isFinite(act) ? Math.max(0, Math.min(normalized.length - 1, Math.floor(act))) : 0,
+        sleeves: normalized
       };
     }
 
