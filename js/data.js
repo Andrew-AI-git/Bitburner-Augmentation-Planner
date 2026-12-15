@@ -482,7 +482,7 @@ function getBitNodeAugMults(bitNodeN, sf12Level = 0) {
  * Ordered list of the 7 hourly rotating bonus sets for Unstable Circadian Modulator,
  * matching official Bitburner `src/Augmentation/CircadianModulator.ts` and
  * `generateStatsDescription` in `src/Augmentation/Augmentation.ts`.
- * @type {Array<{short: string, exact: string}>}
+ * @type {Array<{short: string, exact: string, sleeveUsable: boolean}>}
  */
 const CIRCADIAN_BONUSES = [
   {
@@ -491,19 +491,23 @@ const CIRCADIAN_BONUSES = [
       '+10.0% faster hack(), grow(), and weaken()\n' +
       '+25.0% hack() success chance\n' +
       '+25.0% hack() power\n' +
-      '+10.0% grow() power'
+      '+10.0% grow() power',
+    sleeveUsable: false
   },
   {
     short: '+15% hack; +100% hack exp',
-    exact: '+15.0% hacking skill\n+100.0% hacking exp'
+    exact: '+15.0% hacking skill\n+100.0% hacking exp',
+    sleeveUsable: true
   },
   {
     short: '+25% combat; +100% combat exp',
-    exact: '+25.0% combat skills\n+100.0% combat exp'
+    exact: '+25.0% combat skills\n+100.0% combat exp',
+    sleeveUsable: true
   },
   {
     short: '+50% cha; +100% cha exp',
-    exact: '+50.0% charisma skill\n+100.0% charisma exp'
+    exact: '+50.0% charisma skill\n+100.0% charisma exp',
+    sleeveUsable: true
   },
   {
     short: '+20% hacknet prod; -15% hacknet costs',
@@ -512,18 +516,21 @@ const CIRCADIAN_BONUSES = [
       '-15.00% hacknet purchase cost\n' +
       '-15.00% hacknet level upgrade cost\n' +
       '-15.00% hacknet RAM upgrade cost\n' +
-      '-15.00% hacknet core upgrade cost'
+      '-15.00% hacknet core upgrade cost',
+    sleeveUsable: false
   },
   {
     short: '+70% work money; +25% company rep; +15% faction rep',
     exact:
       '+15.0% reputation from factions\n' +
       '+25.0% reputation from companies\n' +
-      '+70.0% work money'
+      '+70.0% work money',
+    sleeveUsable: true
   },
   {
     short: '+100% crime success; +100% crime money',
-    exact: '+100.0% crime money\n+100.0% crime success rate'
+    exact: '+100.0% crime money\n+100.0% crime success rate',
+    sleeveUsable: true
   }
 ];
 
@@ -535,12 +542,13 @@ const CIRCADIAN_BONUSES = [
  *   index: number,
  *   active: string,
  *   exact: string,
+ *   sleeveUsable: boolean,
  *   timestampMs: number,
  *   hourIndex: number,
  *   hourStartMs: number,
  *   nextChangeMs: number,
- *   allBonuses: Array<{short: string, exact: string}>
- * }} Active bonus index, shorthand & exact text, hour bounds, and full bonus pool.
+ *   allBonuses: Array<{short: string, exact: string, sleeveUsable: boolean}>
+ * }} Active bonus index, shorthand & exact text, sleeve usability, hour bounds, and full bonus pool.
  */
 function getCircadianBonusInfo(nowMs = Date.now()) {
   const timestampMs = Number.isFinite(nowMs) ? nowMs : Date.now();
@@ -564,6 +572,7 @@ function getCircadianBonusInfo(nowMs = Date.now()) {
     index,
     active: entry.short,
     exact: entry.exact,
+    sleeveUsable: entry.sleeveUsable,
     timestampMs,
     hourIndex,
     hourStartMs: hourIndex * 3600000,
@@ -910,7 +919,6 @@ const PREREQ_DEPENDENTS_MAP = (() => {
 const SLEEVE_EXCLUDED_AUGS = new Set([
   'CashRoot Starter Kit',
   'Neuroreceptor Management Implant',
-  'Unstable Circadian Modulator',
   'Synaptic Enhancement Implant',
   'DataJack',
   'Embedded Netburner Module Analyze Engine',
@@ -925,7 +933,8 @@ const SLEEVE_EXCLUDED_AUGS = new Set([
 ]);
 
 /**
- * Canonical set of 83 augmentation names purchasable by duplicate Sleeves (`ns.sleeve`).
+ * Canonical set of 84 augmentation names purchasable by duplicate Sleeves (`ns.sleeve`).
+ * (`Unstable Circadian Modulator` is eligible on the 5/7 launch hours that roll Sleeve-usable stats.)
  * @type {Set<string>}
  */
 const SLEEVE_ELIGIBLE_SET = new Set(

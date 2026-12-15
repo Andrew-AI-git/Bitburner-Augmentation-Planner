@@ -393,6 +393,87 @@ function getSelectedPrereqDependents() {
 }
 
 /**
+ * Builds the Effects table cell HTML, rendering interactive launch-hour selector controls
+ * for Unstable Circadian Modulator and a static tooltip cell for all other augmentations.
+ * @param {object} aug - Augmentation record from `AUGS`.
+ * @param {boolean} [forSleeve=false] - True when rendering inside the Duplicate Sleeves table.
+ * @returns {string} HTML string for the Effects `<td>`.
+ */
+function buildEffectsCellHtml(aug, forSleeve = false) {
+  const isCircadian = aug.name === 'Unstable Circadian Modulator';
+  const evalTs = isCircadian ? getCircadianEvalTimestamp() : Date.now();
+  const circInfo = isCircadian ? getCircadianBonusInfo(evalTs) : null;
+  const effectsText = getAugEffectsText(aug, evalTs);
+  const effectsTooltip = getAugEffectsTooltip(aug, evalTs);
+
+  if (isCircadian && circInfo) {
+    const hasAugReset = Number.isFinite(circadianState.lastAugReset) && circadianState.lastAugReset > 0;
+    const hasLastSave = Number.isFinite(circadianState.lastSave) && circadianState.lastSave > 0;
+    const customVal = formatLocalDatetimeInput(circadianState.customMs || Date.now());
+    const customInputHtml =
+      circadianState.mode === 'custom'
+        ? `<input type="datetime-local" class="circadian-dt" data-role="circadian-custom" value="${escapeHtml(customVal)}" title="Local date &amp; hour when Bitburner launched">`
+        : '';
+    const sleeveInactiveNote =
+      forSleeve && !circInfo.sleeveUsable
+        ? '<div style="color:var(--warn);margin-top:2px">Inactive for Sleeves this hour (no Sleeve-usable stats)</div>'
+        : '';
+    return `
+      <td data-label="Effects" class="col-effects">
+        <div class="circadian-effects">
+          <div class="circadian-summary has-lore" title="${escapeHtml(effectsTooltip)}">
+            <div class="circadian-short">${escapeHtml(effectsText)}</div>
+            <div class="circadian-exact">${escapeHtml(circInfo.exact).replace(/\n/g, '<br>')}${sleeveInactiveNote}</div>
+          </div>
+          <div class="circadian-controls">
+            <select class="circadian-select" data-role="circadian-mode" title="Bitburner locks this bonus at game launch or prestige (lastAugReset)">
+              <option value="now"${circadianState.mode === 'now' ? ' selected' : ''}>Local Clock (${escapeHtml(formatShortLocalDateTime(Date.now()))})</option>
+              <option value="lastAugReset"${circadianState.mode === 'lastAugReset' ? ' selected' : ''}${hasAugReset ? '' : ' disabled'}>Save Aug Reset (${hasAugReset ? escapeHtml(formatShortLocalDateTime(circadianState.lastAugReset)) : 'No save'})</option>
+              <option value="lastSave"${circadianState.mode === 'lastSave' ? ' selected' : ''}${hasLastSave ? '' : ' disabled'}>Save Last Update (${hasLastSave ? escapeHtml(formatShortLocalDateTime(circadianState.lastSave)) : 'No save'})</option>
+              <option value="custom"${circadianState.mode === 'custom' ? ' selected' : ''}>Custom Launch Time</option>
+            </select>
+            ${customInputHtml}
+          </div>
+        </div>
+      </td>
+    `;
+  }
+
+  return `<td data-label="Effects" class="col-effects${effectsTooltip ? ' has-lore' : ''}"${effectsTooltip ? ` title="${escapeHtml(effectsTooltip)}"` : ''}>${escapeHtml(effectsText)}</td>`;
+}
+
+/**
+ * Handles delegated changes on Unstable Circadian Modulator timestamp controls,
+ * keeping both the Player Browser and Sleeves Browser synchronized.
+ * @param {EventTarget|null} target - Event target element.
+ * @returns {boolean} True if the event belonged to a circadian control and was handled.
+ */
+function handleCircadianControlChange(target) {
+  if (!target || !target.dataset) return false;
+  if (target.dataset.role === 'circadian-mode') {
+    circadianState.mode = target.value || 'now';
+    if (circadianState.mode === 'custom' && !circadianState.customMs) {
+      circadianState.customMs = Date.now();
+    }
+    saveState();
+    renderAug();
+    renderSleeves();
+    return true;
+  }
+  if (target.dataset.role === 'circadian-custom') {
+    const parsedMs = new Date(target.value).getTime();
+    if (Number.isFinite(parsedMs) && parsedMs > 0) {
+      circadianState.customMs = parsedMs;
+      saveState();
+      renderAug();
+      renderSleeves();
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
  * Filters, sorts, and renders the Augmentation Browser table/cards.
  */
 function renderAug() {
@@ -498,43 +579,7 @@ function renderAug() {
           ? `<span class="badge b-ok">Ready (${readyProviderLabel})</span>`
           : `<span class="badge b-warn">Need ${fmtN(aug.inf.short)}</span>`;
 
-    const isCircadian = aug.name === 'Unstable Circadian Modulator';
-    const evalTs = isCircadian ? getCircadianEvalTimestamp() : Date.now();
-    const circInfo = isCircadian ? getCircadianBonusInfo(evalTs) : null;
-    const effectsText = getAugEffectsText(aug, evalTs);
-    const effectsTooltip = getAugEffectsTooltip(aug, evalTs);
-
-    let effectsCellHtml;
-    if (isCircadian && circInfo) {
-      const hasAugReset = Number.isFinite(circadianState.lastAugReset) && circadianState.lastAugReset > 0;
-      const hasLastSave = Number.isFinite(circadianState.lastSave) && circadianState.lastSave > 0;
-      const customVal = formatLocalDatetimeInput(circadianState.customMs || Date.now());
-      const customInputHtml =
-        circadianState.mode === 'custom'
-          ? `<input type="datetime-local" class="circadian-dt" data-role="circadian-custom" value="${escapeHtml(customVal)}" title="Local date &amp; hour when Bitburner launched">`
-          : '';
-      effectsCellHtml = `
-        <td data-label="Effects" class="col-effects">
-          <div class="circadian-effects">
-            <div class="circadian-summary has-lore" title="${escapeHtml(effectsTooltip)}">
-              <div class="circadian-short">${escapeHtml(effectsText)}</div>
-              <div class="circadian-exact">${escapeHtml(circInfo.exact).replace(/\n/g, '<br>')}</div>
-            </div>
-            <div class="circadian-controls">
-              <select class="circadian-select" data-role="circadian-mode" title="Bitburner locks this bonus at game launch or prestige (lastAugReset)">
-                <option value="now"${circadianState.mode === 'now' ? ' selected' : ''}>Local Clock (${escapeHtml(formatShortLocalDateTime(Date.now()))})</option>
-                <option value="lastAugReset"${circadianState.mode === 'lastAugReset' ? ' selected' : ''}${hasAugReset ? '' : ' disabled'}>Save Aug Reset (${hasAugReset ? escapeHtml(formatShortLocalDateTime(circadianState.lastAugReset)) : 'No save'})</option>
-                <option value="lastSave"${circadianState.mode === 'lastSave' ? ' selected' : ''}${hasLastSave ? '' : ' disabled'}>Save Last Update (${hasLastSave ? escapeHtml(formatShortLocalDateTime(circadianState.lastSave)) : 'No save'})</option>
-                <option value="custom"${circadianState.mode === 'custom' ? ' selected' : ''}>Custom Launch Time</option>
-              </select>
-              ${customInputHtml}
-            </div>
-          </div>
-        </td>
-      `;
-    } else {
-      effectsCellHtml = `<td data-label="Effects" class="col-effects${effectsTooltip ? ' has-lore' : ''}"${effectsTooltip ? ` title="${escapeHtml(effectsTooltip)}"` : ''}>${escapeHtml(effectsText)}</td>`;
-    }
+    const effectsCellHtml = buildEffectsCellHtml(aug, false);
 
     const reqByList = PREREQ_DEPENDENTS_MAP.get(aug.name) || [];
     const reqByTitle = reqByList.length
@@ -894,8 +939,13 @@ function autoFillActiveSleeve() {
     return;
   }
 
+  const circadianSleeveUsable = getCircadianBonusInfo(getCircadianEvalTimestamp()).sleeveUsable;
   const candidates = AUGS.filter(
-    (aug) => isSleeveEligibleAug(aug) && !slv.owned.has(aug.name) && getInfo(aug).ready
+    (aug) =>
+      isSleeveEligibleAug(aug) &&
+      (aug.name !== 'Unstable Circadian Modulator' || circadianSleeveUsable) &&
+      !slv.owned.has(aug.name) &&
+      getInfo(aug).ready
   ).sort((a, b) => getSleeveAugPrice(a) - getSleeveAugPrice(b) || a.name.localeCompare(b.name));
 
   if (candidates.length === 0) {
@@ -1076,6 +1126,9 @@ function renderSleeves() {
         : escapeHtml(aug.inf.best.name)
       : '';
 
+    const isCircadian = aug.name === 'Unstable Circadian Modulator';
+    const circInfo = isCircadian ? getCircadianBonusInfo(getCircadianEvalTimestamp()) : null;
+
     const statusBadge = aug.own
       ? '<span class="badge b-info">Owned</span>'
       : !aug.inf.avail
@@ -1084,12 +1137,13 @@ function renderSleeves() {
           : '<span class="badge b-bad">Not Joined</span>'
         : !aug.inf.ready
           ? `<span class="badge b-warn">Need ${fmtN(aug.inf.short)}</span>`
-          : activeSlv.shock > 0
-            ? `<span class="badge b-warn">Shock ${activeSlv.shock.toFixed(1)}% (${readyProviderLabel})</span>`
-            : `<span class="badge b-ok">Ready (${readyProviderLabel})</span>`;
+          : isCircadian && circInfo && !circInfo.sleeveUsable
+            ? `<span class="badge b-warn" title="Hourly bonus #${circInfo.index + 1}/7 gives no Sleeve-usable stats in Bitburner; choose a Sleeve-usable launch hour to purchase">Inactive Hour (#${circInfo.index + 1}/7)</span>`
+            : activeSlv.shock > 0
+              ? `<span class="badge b-warn">Shock ${activeSlv.shock.toFixed(1)}% (${readyProviderLabel})</span>`
+              : `<span class="badge b-ok">Ready (${readyProviderLabel})</span>`;
 
-    const effectsText = getAugEffectsText(aug);
-    const effectsTooltip = getAugEffectsTooltip(aug);
+    const effectsCellHtml = buildEffectsCellHtml(aug, true);
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
@@ -1103,7 +1157,7 @@ function renderSleeves() {
       <td data-label="Rep Req" class="nowrap">${fmtN(aug.effRep)}</td>
       <td data-label="Sleeve Status">${statusBadge}</td>
       <td data-label="Factions" class="col-factions">${formatFactionsHtml(aug.inf.effectiveFactions, aug)}</td>
-      <td data-label="Effects" class="col-effects${effectsTooltip ? ' has-lore' : ''}"${effectsTooltip ? ` title="${escapeHtml(effectsTooltip)}"` : ''}>${escapeHtml(effectsText)}</td>
+      ${effectsCellHtml}
     `;
     tbody.appendChild(tr);
   }
@@ -1304,6 +1358,7 @@ function bindEvents() {
     if (th) sortSleevesBy(th.dataset.slvSort);
   });
   document.getElementById('slvBody')?.addEventListener('change', (ev) => {
+    if (handleCircadianControlChange(ev.target)) return;
     const target = ev.target;
     if (!(target instanceof HTMLInputElement)) return;
     const augName = target.dataset.augName;
@@ -1359,26 +1414,8 @@ function bindEvents() {
 
   // Delegated Buy / Own checkboxes & Circadian timestamp controls in Augmentation Browser
   document.getElementById('aBody').addEventListener('change', (ev) => {
+    if (handleCircadianControlChange(ev.target)) return;
     const target = ev.target;
-    if (target && target.dataset && target.dataset.role === 'circadian-mode') {
-      circadianState.mode = target.value || 'now';
-      if (circadianState.mode === 'custom' && !circadianState.customMs) {
-        circadianState.customMs = Date.now();
-      }
-      saveState();
-      renderAug();
-      return;
-    }
-    if (target && target.dataset && target.dataset.role === 'circadian-custom') {
-      const parsedMs = new Date(target.value).getTime();
-      if (Number.isFinite(parsedMs) && parsedMs > 0) {
-        circadianState.customMs = parsedMs;
-        saveState();
-        renderAug();
-      }
-      return;
-    }
-
     if (!(target instanceof HTMLInputElement)) return;
     const augName = target.dataset.augName;
     if (!augName) return;
@@ -1588,6 +1625,7 @@ function scheduleCircadianRefresh() {
   const delayMs = Math.min(3600050, Math.max(1000, nextChangeMs - Date.now() + 50));
   circadianTimerId = setTimeout(() => {
     renderAug();
+    renderSleeves();
     scheduleCircadianRefresh();
   }, delayMs);
 }
