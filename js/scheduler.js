@@ -250,11 +250,19 @@ function buildSchedule() {
 
 /**
  * Automatically selects the largest affordable set of ready augmentations,
- * prioritizing higher reputation requirements when budget permits.
+ * prioritizing higher reputation requirements when budget permits while
+ * reserving cash already allocated to planned Sleeve augmentations.
  */
 function autoFillHighestRep() {
-  if (cash <= 0) {
-    showToast('Please enter your Current Cash (or load a save file) before running Auto-Fill.', 'warn');
+  const sleeveCost = typeof computeAllSleevesSummary === 'function' ? computeAllSleevesSummary().totalCost : 0;
+  const availableCash = cash - sleeveCost;
+  if (availableCash <= 0) {
+    showToast(
+      sleeveCost > 0
+        ? `No remaining cash left for Player Auto-Fill after ${fmtM(sleeveCost)} reserved for planned Sleeves.`
+        : 'Please enter your Current Cash (or load a save file) before running Auto-Fill.',
+      'warn'
+    );
     return;
   }
 
@@ -291,7 +299,7 @@ function autoFillHighestRep() {
     const trial = new Set(chosen);
     trial.add(cand.name);
     const { totalCost } = computeScheduleForSet(trial, mult, 0, getNfgBase());
-    if (totalCost <= cash) {
+    if (totalCost <= availableCash) {
       chosen = trial;
     }
   }
@@ -305,7 +313,7 @@ function autoFillHighestRep() {
     const trial = new Set(chosen);
     trial.add(cand.name);
     const { totalCost } = computeScheduleForSet(trial, mult, 0, getNfgBase());
-    if (totalCost <= cash) {
+    if (totalCost <= availableCash) {
       chosen = trial;
     }
   }
@@ -316,7 +324,7 @@ function autoFillHighestRep() {
 
   const result = computeScheduleForSet(want, mult, 0, getNfgBase());
   showToast(
-    `Auto-Fill complete! Selected ${result.schedule.length} augmentations (including prerequisites) for ${fmtM(result.totalCost)}.`,
+    `Auto-Fill complete! Selected ${result.schedule.length} augmentations (including prerequisites) for ${fmtM(result.totalCost)}${sleeveCost > 0 ? ` (${fmtM(sleeveCost)} reserved for Sleeves)` : ''}.`,
     'success'
   );
 }
@@ -328,15 +336,17 @@ const NFG_MAX_SEARCH_LEVELS = 500;
  * Computes maximum purchasable additional NeuroFlux Governor (NFG) levels
  * constrained by both the highest-rep NFG-eligible joined faction
  * (`500 * 1.14^(L-1) * AugmentationRepCost`) and exact post-sort schedule cash
- * via binary search on `computeScheduleForSet`.
+ * (after reserving planned Sleeve costs) via binary search on `computeScheduleForSet`.
  * @param {Set<string>} [targetSet=want] - Selected regular augmentations in cart.
  * @param {number} [mult=getMult()] - Augmentation price multiplier.
  * @param {number} [nfgBase=getNfgBase()] - Current installed/queued NFG level.
+ * @param {number} [reservedSleeveCost] - Cash reserved for planned Duplicate Sleeve augmentations.
  * @returns {{
  *   nfgBase: number,
  *   bestFaction: {name: string, cat: string, joined: boolean, rep: number}|null,
  *   regularCount: number,
  *   regularCost: number,
+ *   sleeveCost: number,
  *   availCash: number,
  *   repMaxAdd: number,
  *   repMaxTotalLvl: number,
@@ -352,11 +362,18 @@ const NFG_MAX_SEARCH_LEVELS = 500;
  *   bottleneck: 'no-faction'|'rep'|'cash'|'cap'|'even'
  * }} NFG scaling capacity snapshot.
  */
-function computeNfgCapacity(targetSet = want, mult = getMult(), nfgBase = getNfgBase()) {
+function computeNfgCapacity(
+  targetSet = want,
+  mult = getMult(),
+  nfgBase = getNfgBase(),
+  reservedSleeveCost = typeof computeAllSleevesSummary === 'function' ? computeAllSleevesSummary().totalCost : 0
+) {
+  const sleeveCost = Math.max(0, Number(reservedSleeveCost) || 0);
   const baseSched = computeScheduleForSet(targetSet, mult, 0, nfgBase);
   const regularCount = baseSched.schedule.length;
   const regularCost = baseSched.totalCost;
-  const availCash = Math.max(0, cash - regularCost);
+  const budgetAfterSleeves = cash - sleeveCost;
+  const availCash = Math.max(0, budgetAfterSleeves - regularCost);
 
   const bnRepMult = getBnRepMult();
 
@@ -383,12 +400,12 @@ function computeNfgCapacity(targetSet = want, mult = getMult(), nfgBase = getNfg
   }
   const nextRepShortfall = bestFaction ? Math.max(0, nextRepReq - bestFaction.rep) : nextRepReq;
 
-  // 2. Cash ceiling: binary search exact sorted schedule totalCost <= cash
+  // 2. Cash ceiling: binary search exact sorted schedule totalCost <= (cash - sleeveCost)
   let cashMaxAdd = 0;
   let cashMaxTotalCost = regularCost;
-  if (cash > regularCost) {
+  if (budgetAfterSleeves > regularCost) {
     const maxSched = computeScheduleForSet(targetSet, mult, NFG_MAX_SEARCH_LEVELS, nfgBase);
-    if (maxSched.totalCost <= cash) {
+    if (maxSched.totalCost <= budgetAfterSleeves) {
       cashMaxAdd = NFG_MAX_SEARCH_LEVELS;
       cashMaxTotalCost = maxSched.totalCost;
     } else {
@@ -397,7 +414,7 @@ function computeNfgCapacity(targetSet = want, mult = getMult(), nfgBase = getNfg
       while (low < high) {
         const mid = (low + high + 1) >> 1;
         const midSched = computeScheduleForSet(targetSet, mult, mid, nfgBase);
-        if (midSched.totalCost <= cash) {
+        if (midSched.totalCost <= budgetAfterSleeves) {
           low = mid;
           cashMaxTotalCost = midSched.totalCost;
         } else {
@@ -437,6 +454,7 @@ function computeNfgCapacity(targetSet = want, mult = getMult(), nfgBase = getNfg
     bestFaction,
     regularCount,
     regularCost,
+    sleeveCost,
     availCash,
     repMaxAdd,
     repMaxTotalLvl: nfgBase + repMaxAdd,
@@ -468,17 +486,17 @@ function applyMaxNfg() {
   }
 
   if (cap.buyableMaxAdd === 0) {
-    const shortfall = Math.max(0, cap.regularCost + cap.nextCashCost - cash);
+    const shortfall = Math.max(0, cap.regularCost + cap.sleeveCost + cap.nextCashCost - cash);
     const reason =
       cap.repMaxAdd === 0
         ? `need ${fmtN(cap.nextRepShortfall)} more rep at ${cap.bestFaction.name}`
-        : `need ${fmtM(shortfall)} more cash`;
+        : `need ${fmtM(shortfall)} more cash${cap.sleeveCost > 0 ? ` after ${fmtM(cap.sleeveCost)} reserved for Sleeves` : ''}`;
     showToast(`0 additional NeuroFlux Governor levels affordable (${reason}).`, 'warn');
     return;
   }
 
   showToast(
-    `Set NFG levels to +${cap.buyableMaxAdd} (Lvl ${cap.buyableMaxTotalLvl}) via ${cap.bestFaction.name} for ${fmtM(cap.buyableCost)}.`,
+    `Set NFG levels to +${cap.buyableMaxAdd} (Lvl ${cap.buyableMaxTotalLvl}) via ${cap.bestFaction.name} for ${fmtM(cap.buyableCost)}${cap.sleeveCost > 0 ? ` (${fmtM(cap.sleeveCost)} reserved for Sleeves)` : ''}.`,
     'success'
   );
 }

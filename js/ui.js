@@ -205,11 +205,71 @@ function renderGangControls() {
 }
 
 /**
+ * Parses a live filter string into positive AND clauses (`includes`) and negative
+ * exclusion tokens (`excludes`). Comma-separated segments form AND clauses while
+ * leading or whitespace-preceded `-token` segments form exclusions, preserving
+ * internal hyphens inside game identifiers such as `Sector-12` or `ADR-V1`.
+ * @param {string} rawQuery - Raw user search string.
+ * @returns {{ includes: string[], excludes: string[] }} Normalized lowercase filter tokens.
+ */
+function parseSearchQuery(rawQuery) {
+  const includes = [];
+  const excludes = [];
+  if (!rawQuery) return { includes, excludes };
+
+  const clauses = String(rawQuery).toLowerCase().split(',');
+  for (const rawClause of clauses) {
+    const excludesRemoved = rawClause.replace(/(?:^|\s)-([^\s,]*)/g, (_, neg) => {
+      const term = neg.trim();
+      if (term) excludes.push(term);
+      return ' ';
+    });
+    const posTerm = excludesRemoved.replace(/\s+/g, ' ').trim();
+    if (posTerm) includes.push(posTerm);
+  }
+  return { includes, excludes };
+}
+
+/**
+ * Checks whether a lowercase searchable string matches all required positive terms
+ * and none of the excluded terms.
+ * @param {string} haystack - Lowercase searchable text.
+ * @param {{ includes: string[], excludes: string[] }} parsedQuery - Parsed query object.
+ * @returns {boolean} True when the item passes the filter.
+ */
+function matchesSearchQuery(haystack, parsedQuery) {
+  for (const term of parsedQuery.excludes) {
+    if (haystack.includes(term)) return false;
+  }
+  for (const term of parsedQuery.includes) {
+    if (!haystack.includes(term)) return false;
+  }
+  return true;
+}
+
+/**
+ * Builds the lowercase searchable text covering all visible/metadata fields of an augmentation.
+ * @param {object} aug - Decorated augmentation item with `.inf`.
+ * @returns {string} Lowercase haystack string.
+ */
+function buildAugSearchHaystack(aug) {
+  const factionsText = formatFactionsPlain(aug.inf.effectiveFactions, aug);
+  const gangSelfTag =
+    gangState.faction &&
+    aug.factions.includes(gangState.faction) &&
+    aug.name !== 'NeuroFlux Governor'
+      ? 'gang'
+      : '';
+  return `${aug.name} ${aug.tag} ${aug.prereq || ''} ${getAugEffectsSearchText(aug)} ${factionsText} ${gangSelfTag}`.toLowerCase();
+}
+
+/**
  * Renders the Factions & Reputation grid according to `#fSearch` and syncs Gang controls.
  */
 function renderFac() {
   renderGangControls();
-  const query = document.getElementById('fSearch').value.toLowerCase();
+  const parsedQuery = parseSearchQuery(document.getElementById('fSearch').value);
+  const hasSearch = parsedQuery.includes.length > 0 || parsedQuery.excludes.length > 0;
   const container = document.getElementById('fBody');
   container.innerHTML = '';
   const exclByFac = getUnownedExclusivesByFaction();
@@ -220,8 +280,10 @@ function renderFac() {
   FACTIONS.forEach((faction, index) => {
     if (faction.joined) joinedCount++;
     else if (faction.invited) invitedCount++;
-    if (query && !faction.name.toLowerCase().includes(query) && !faction.cat.toLowerCase().includes(query)) {
-      return;
+    const isGang = !!gangState.faction && gangState.faction === faction.name;
+    if (hasSearch) {
+      const facHaystack = `${faction.name} ${faction.cat}${isGang ? ' gang' : ''}`.toLowerCase();
+      if (!matchesSearchQuery(facHaystack, parsedQuery)) return;
     }
 
     const safeName = escapeHtml(faction.name);
@@ -231,7 +293,6 @@ function renderFac() {
       ? `Unowned native faction-exclusive augmentations (${exclList.length}): ${exclList.join(', ')}`
       : 'No unowned native faction-exclusive augmentations remaining';
     const isInvited = !faction.joined && faction.invited;
-    const isGang = !!gangState.faction && gangState.faction === faction.name;
     const gangBadgeHtml = isGang
       ? `<span class="fac-gang-badge" title="Active player Gang unlocks ${gangAugCount} augmentations">Gang</span>`
       : '';
@@ -477,7 +538,8 @@ function handleCircadianControlChange(target) {
  * Filters, sorts, and renders the Augmentation Browser table/cards.
  */
 function renderAug() {
-  const query = document.getElementById('aSearch').value.toLowerCase();
+  const parsedQuery = parseSearchQuery(document.getElementById('aSearch').value);
+  const hasSearch = parsedQuery.includes.length > 0 || parsedQuery.excludes.length > 0;
   const accessFilter = document.getElementById('accF').value;
   const tagFilter = document.getElementById('tagF').value;
   const hideOwned = document.getElementById('hideOwn').checked;
@@ -505,7 +567,7 @@ function renderAug() {
     } else if (tagFilter !== 'ALL' && aug.tag !== tagFilter) {
       return false;
     }
-    if (query && !(aug.name + ' ' + getAugEffectsSearchText(aug) + ' ' + aug.inf.effectiveFactions.join(' ')).toLowerCase().includes(query)) {
+    if (hasSearch && !matchesSearchQuery(buildAugSearchHaystack(aug), parsedQuery)) {
       return false;
     }
     return true;
@@ -751,7 +813,7 @@ function renderNfgTracker() {
     pill.classList.toggle('is-empty', cap.buyableMaxAdd === 0);
     pill.classList.toggle('is-at-max', cap.buyableMaxAdd > 0 && currentAdd === cap.buyableMaxAdd);
     pill.title = cap.bestFaction
-      ? `Max buyable NFG: +${cap.buyableMaxAdd} (Lvl ${cap.buyableMaxTotalLvl}) via ${cap.bestFaction.name}. Click to apply.`
+      ? `Max buyable NFG: +${cap.buyableMaxAdd} (Lvl ${cap.buyableMaxTotalLvl}) via ${cap.bestFaction.name}${cap.sleeveCost > 0 ? ` (after ${fmtM(cap.sleeveCost)} reserved for Sleeves)` : ''}. Click to apply.`
       : 'Join an NFG-eligible faction to unlock NeuroFlux Governor.';
   }
 
@@ -787,12 +849,13 @@ function renderNfgTracker() {
       ? `Next Lvl ${cap.repMaxTotalLvl + 1}: ${fmtN(cap.nextRepReq)} rep`
       : `Next Lvl ${cap.repMaxTotalLvl + 1}: need +${fmtN(cap.nextRepShortfall)} rep`;
 
+  const postCashLabel = cap.sleeveCost > 0 ? 'Post-cart + Slv' : 'Post-cart';
   cashMaxEl.textContent = `+${cap.cashMaxAdd} lvls (→ Lvl ${cap.cashMaxTotalLvl})`;
   cashMaxEl.style.color = cap.cashMaxAdd > 0 ? 'var(--accent)' : 'var(--muted)';
   cashSubEl.textContent =
     cap.cashMaxAdd > 0
-      ? `Post-cart: ${fmtM(cap.availCash)} • NFG: ${fmtM(cap.cashMaxCost)}`
-      : `Post-cart cash: ${fmtM(cap.availCash)} (next: ${fmtM(cap.nextCashCost)})`;
+      ? `${postCashLabel}: ${fmtM(cap.availCash)} • NFG: ${fmtM(cap.cashMaxCost)}`
+      : `${postCashLabel}: ${fmtM(cap.availCash)} (next: ${fmtM(cap.nextCashCost)})`;
 
   buyMaxEl.textContent = `+${cap.buyableMaxAdd} lvls (→ Lvl ${cap.buyableMaxTotalLvl})`;
   buyMaxEl.style.color = cap.buyableMaxAdd > 0 ? 'var(--blue)' : 'var(--muted)';
@@ -1052,7 +1115,8 @@ function renderSleeves() {
   });
 
   // Render sleeve augmentation table for active sleeve
-  const query = (document.getElementById('slvSearch')?.value || '').toLowerCase();
+  const parsedQuery = parseSearchQuery(document.getElementById('slvSearch')?.value || '');
+  const hasSearch = parsedQuery.includes.length > 0 || parsedQuery.excludes.length > 0;
   const accessFilter = document.getElementById('slvAccF')?.value || 'avail';
   const tagFilter = document.getElementById('slvTagF')?.value || 'ALL';
   const hideOwned = !!document.getElementById('slvHideOwn')?.checked;
@@ -1080,12 +1144,7 @@ function renderSleeves() {
     } else if (tagFilter !== 'ALL' && aug.tag !== tagFilter) {
       return false;
     }
-    if (
-      query &&
-      !(aug.name + ' ' + getAugEffectsSearchText(aug) + ' ' + aug.inf.effectiveFactions.join(' '))
-        .toLowerCase()
-        .includes(query)
-    ) {
+    if (hasSearch && !matchesSearchQuery(buildAugSearchHaystack(aug), parsedQuery)) {
       return false;
     }
     return true;

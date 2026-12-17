@@ -23,7 +23,7 @@
         <div class="top-actions">
           <label class="btn" for="saveFile">&#128194; Load Save (.json.gz)</label>
           <input type="file" id="saveFile" accept=".gz,.json" class="hidden-input">
-          <button type="button" class="btn btn-blue" id="autoFillBtn" title="Maximizes affordable augmentations while prioritizing highest reputation requirements">&#9889; Auto-Fill (High Rep)</button>
+          <button type="button" class="btn btn-blue" id="autoFillBtn" title="Maximizes affordable Player augmentations while prioritizing highest reputation requirements (after reserving planned Sleeves)">&#9889; Auto-Fill (High Rep)</button>
           <button type="button" class="btn btn-ok" id="exportBtn">&#128220; Export buy-augs.js</button>
           <button type="button" class="btn" id="resetBtn">Reset</button>
           <button type="button" class="btn sticky-toggle-btn" id="stickyToggleBtn" aria-expanded="false" title="Show or hide full multiplier controls">&#9662; More</button>
@@ -38,7 +38,7 @@
         <div class="box box-secondary">
           <div class="box-label-row">
             <label for="nfgIn">NFG ADD LEVELS (+)</label>
-            <button type="button" class="nfg-max-pill" id="nfgMaxPill" title="Click to set NFG ADD LEVELS to maximum buyable">Max: +0</button>
+            <button type="button" class="nfg-max-pill" id="nfgMaxPill" title="Click to set NFG ADD LEVELS to maximum buyable (accounting for Player cart + planned Sleeves)">Max: +0</button>
           </div>
           <input id="nfgIn" type="number" value="0" min="0" max="500">
         </div>
@@ -58,7 +58,7 @@
             <button type="button" class="btn" id="toggleFacBtn">&#9662; Hide Factions</button>
           </div>
           <div class="fac-actions-group">
-            <input id="fSearch" type="text" class="fac-search-input" placeholder="Filter factions...">
+            <input id="fSearch" type="text" class="fac-search-input" placeholder="Filter factions (-ex)..." title="Use commas for multiple terms (AND) and -term to exclude (e.g. criminal, -tetrads)">
             <button type="button" class="btn" id="joinAllBtn">Join All</button>
             <button type="button" class="btn" id="joinNoneBtn">None</button>
             <button type="button" class="btn" id="clearInvitesBtn" title="Clear all pending faction invites">Clear Invites</button>
@@ -101,7 +101,7 @@
 
         <div id="vAug">
           <div class="ctrl">
-            <input id="aSearch" type="text" placeholder="Search name, effect, faction...">
+            <input id="aSearch" type="text" placeholder="Search fields (agi, cha -tetrads)..." title="Searches Name, Tag, Prereq, Effects, and Factions. Use commas for AND terms and -term to exclude (e.g. agi, cha -tetrads).">
             <select id="accF">
               <option value="avail">Joined Factions Only</option>
               <option value="ready">Joined + Enough Rep</option>
@@ -255,7 +255,7 @@
           </div>
 
           <div class="ctrl">
-            <input id="slvSearch" type="text" placeholder="Search name, effect, faction...">
+            <input id="slvSearch" type="text" placeholder="Search fields (agi, cha -tetrads)..." title="Searches Name, Tag, Prereq, Effects, and Factions. Use commas for AND terms and -term to exclude (e.g. agi, cha -tetrads).">
             <select id="slvAccF">
               <option value="avail">Joined Factions Only</option>
               <option value="ready">Joined + Enough Rep</option>
